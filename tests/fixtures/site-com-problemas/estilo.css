@@ -1,0 +1,6 @@
+/* Estilo da oficina */
+body { font-family: sans-serif; margin: 0; }
+.faixa { width: 1100px; background: #eee; }
+.claro { color: #bbb; font-size: 10px; }
+.btn:focus { outline: none; }
+a:focus { outline: none; }

@@ -1,0 +1,452 @@
+import { useEffect, useRef, useState } from 'preact/hooks';
+import type { LinhaDif } from '../../audit/estatico.ts';
+import { juntar, lerRelatorio, relatorioMarkdown } from '../../audit/navegador.ts';
+import type { Achado, Projeto } from '../../core/tipos.ts';
+import { type AberturaRevisao, api, type Feita } from '../api.ts';
+import { baixar } from '../baixar.ts';
+import { Aviso, Campo, Escolha, Janela } from '../comum.tsx';
+import { medirPagina } from '../medir.ts';
+
+const PRIORIDADE = { imprescindivel: 'Imprescindível', recomendada: 'Recomendada', opcional: 'Opcional' };
+const AREAS: Record<Achado['area'], string> = {
+  acessibilidade: 'Acessibilidade',
+  responsividade: 'Telas pequenas',
+  navegacao: 'Navegação',
+  estados: 'Estados e erros',
+  hierarquia: 'Hierarquia',
+  consistencia: 'Consistência',
+  conteudo: 'Conteúdo',
+  desempenho: 'Desempenho',
+  manutencao: 'Manutenção',
+};
+const CONFIANCA = { alta: 'alta', media: 'média', baixa: 'baixa' };
+const LARGURAS = [375, 768, 1280];
+const MAX_PAGINAS = 12;
+
+export function Revisao({ projeto }: { projeto: Projeto | null }) {
+  const temProto = Boolean(projeto?.escolhida && projeto.site);
+  const [modo, setModo] = useState<'prototipo' | 'pasta' | 'html'>(temProto ? 'prototipo' : 'pasta');
+  const [pasta, setPasta] = useState('');
+  const [html, setHtml] = useState('');
+  const [ab, setAb] = useState<AberturaRevisao | null>(null);
+  const [nav, setNav] = useState<Achado[]>([]);
+  const [limitesNav, setLimitesNav] = useState<string[]>([]);
+  const [andamento, setAndamento] = useState('');
+  const [erro, setErro] = useState('');
+  const [feitas, setFeitas] = useState<Feita[]>([]);
+  const [corrigindo, setCorrigindo] = useState<Achado | null>(null);
+  const [filtro, setFiltro] = useState({ prioridade: '', situacao: '', area: '' });
+  const vez = useRef(0);
+  const resultado = useRef<HTMLHeadingElement>(null);
+  const ocupado = andamento !== '';
+
+  useEffect(
+    () => () => {
+      vez.current++;
+    },
+    [],
+  );
+
+  async function medirTudo(x: AberturaRevisao, minha: number) {
+    const achados: Achado[] = [];
+    const limites: string[] = [];
+    const paginas = x.paginas.slice(0, MAX_PAGINAS);
+    if (x.paginas.length > MAX_PAGINAS)
+      limites.push(`No navegador, só as primeiras ${MAX_PAGINAS} de ${x.paginas.length} páginas foram medidas.`);
+    let n = 0;
+    for (const pg of paginas)
+      for (const l of LARGURAS) {
+        if (vez.current !== minha) return;
+        setAndamento(`Medindo ${pg} em ${l}px (${++n} de ${paginas.length * LARGURAS.length})`);
+        try {
+          const r = await medirPagina(x.base, pg, l);
+          if (vez.current !== minha) return;
+          achados.push(...lerRelatorio(r, pg, l));
+          if (r.falhaAxe) limites.push(`${pg}, ${l}px: o verificador axe não rodou (${r.falhaAxe}).`);
+          if (!r.foco.testado) limites.push(`${pg}, ${l}px: o foco não foi testado porque a janela não estava em uso.`);
+        } catch (e) {
+          limites.push(`${pg}, ${l}px: sem medição (${(e as Error).message}).`);
+        }
+      }
+    if (vez.current !== minha) return;
+    setNav(achados);
+    setLimitesNav(limites);
+  }
+
+  async function revisar() {
+    const minha = ++vez.current;
+    setErro('');
+    setNav([]);
+    setFeitas([]);
+    setLimitesNav([]);
+    setAb(null);
+    setAndamento('Lendo os arquivos');
+    try {
+      let x: AberturaRevisao;
+      if (modo === 'prototipo' && projeto) {
+        const r = await api.previa({ ...projeto, versoes: [] });
+        x = {
+          sessao: null,
+          raiz: `Protótipo “${projeto.nome}”`,
+          ...r,
+          achados: [],
+          alterados: [],
+          limites: ['O protótipo foi medido no navegador, do jeito que é exportado.'],
+        };
+      } else x = modo === 'html' ? await api.revisarHtml(html) : await api.revisarPasta(pasta);
+      if (vez.current !== minha) return;
+      setAb(x);
+      await medirTudo(x, minha);
+    } catch (e) {
+      if (vez.current === minha) setErro((e as Error).message);
+    } finally {
+      if (vez.current === minha) {
+        setAndamento('');
+        setTimeout(() => resultado.current?.focus(), 0);
+      }
+    }
+  }
+
+  async function medirDeNovo() {
+    if (!ab) return;
+    const minha = ++vez.current;
+    try {
+      setAndamento('Lendo os arquivos');
+      const x = ab.sessao ? { ...ab, ...(await api.revisarDeNovo(ab.sessao)) } : ab;
+      setAb(x);
+      await medirTudo(x, minha);
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      if (vez.current === minha) setAndamento('');
+    }
+  }
+
+  async function desfazer(f: Feita) {
+    if (!ab?.sessao) return;
+    try {
+      const r = await api.desfazer(ab.sessao, f.id);
+      setAb({ ...ab, ...r.revisao });
+      setFeitas((l) => l.filter((x) => x.id !== f.id));
+      setErro('');
+    } catch (e) {
+      setErro((e as Error).message);
+    }
+  }
+
+  const todos = ab ? juntar([...ab.achados, ...nav]) : [];
+  const lista = todos.filter(
+    (a) =>
+      (!filtro.prioridade || a.prioridade === filtro.prioridade) &&
+      (!filtro.situacao || a.situacao === filtro.situacao) &&
+      (!filtro.area || a.area === filtro.area),
+  );
+  const limites = [...new Set([...(ab?.limites ?? []), ...limitesNav])];
+  const conta = (p: Achado['prioridade']) => todos.filter((a) => a.prioridade === p).length;
+
+  return (
+    <div>
+      <div class="folha larga">
+        <h1>Revisar um site</h1>
+        <p class="guia">A leitura não altera nada. Cada correção só é feita depois que você vê a mudança e autoriza.</p>
+        <fieldset class="abas">
+          <legend class="so-leitor">O que revisar</legend>
+          {temProto && (
+            <button
+              type="button"
+              aria-pressed={modo === 'prototipo'}
+              disabled={ocupado}
+              onClick={() => setModo('prototipo')}
+            >
+              Este protótipo
+            </button>
+          )}
+          <button type="button" aria-pressed={modo === 'pasta'} disabled={ocupado} onClick={() => setModo('pasta')}>
+            Pasta do computador
+          </button>
+          <button type="button" aria-pressed={modo === 'html'} disabled={ocupado} onClick={() => setModo('html')}>
+            Código colado
+          </button>
+        </fieldset>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!ocupado) void revisar();
+          }}
+        >
+          {modo === 'pasta' && (
+            <Campo
+              rotulo="Caminho da pasta"
+              ajuda="Lê HTML e CSS. Arquivos ocultos, como .env, ficam de fora."
+              valor={pasta}
+              mudar={setPasta}
+              dica="C:\sites\meu-site"
+            />
+          )}
+          {modo === 'html' && <Campo rotulo="Código HTML da página" valor={html} mudar={setHtml} linhas={8} />}
+          <div class="acoes">
+            <button
+              type="submit"
+              class="forte"
+              disabled={ocupado || (modo === 'pasta' && !pasta.trim()) || (modo === 'html' && !html.trim())}
+            >
+              Revisar
+            </button>
+            {ocupado && (
+              <button
+                type="button"
+                onClick={() => {
+                  vez.current++;
+                  setAndamento('');
+                }}
+              >
+                Parar
+              </button>
+            )}
+          </div>
+        </form>
+        <p role="status" class="andamento">
+          {andamento}
+        </p>
+        {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      </div>
+
+      {ab && (
+        <div class="resultado">
+          <div class="cabeca">
+            <div>
+              <h2 ref={resultado} tabIndex={-1}>
+                {ocupado && !nav.length ? 'Resultado parcial' : 'Resultado'}
+              </h2>
+              <p>
+                {conta('imprescindivel')} imprescindíveis, {conta('recomendada')} recomendadas, {conta('opcional')}{' '}
+                opcionais em {ab.paginas.length} página(s).
+              </p>
+            </div>
+            <div class="acoes">
+              <button type="button" disabled={ocupado} onClick={() => void medirDeNovo()}>
+                Revisar de novo
+              </button>
+              <button
+                type="button"
+                disabled={ocupado}
+                onClick={() =>
+                  baixar(
+                    new Blob([relatorioMarkdown(todos, ab.raiz, limites, new Date().toLocaleDateString('pt-BR'))], {
+                      type: 'text/markdown',
+                    }),
+                    'revisao.md',
+                  )
+                }
+              >
+                Baixar relatório
+              </button>
+            </div>
+          </div>
+          <Aviso>
+            Testes automáticos acham só uma parte dos problemas. Nenhum achado não quer dizer site acessível.
+            <details>
+              <summary>O que não foi verificado ({limites.length})</summary>
+              <ul>
+                {limites.map((l) => (
+                  <li key={l}>{l}</li>
+                ))}
+              </ul>
+            </details>
+          </Aviso>
+          {ab.alterados.length > 0 && (
+            <Aviso tipo="atencao">
+              Esta pasta tem {ab.alterados.length} arquivo(s) com mudanças ainda não guardadas no Git. As correções
+              mexem só no trecho mostrado, mas convém guardar seu trabalho antes.
+            </Aviso>
+          )}
+          {feitas.length > 0 && (
+            <section aria-label="Correções feitas">
+              <h3>Correções feitas</h3>
+              <ul class="lista-limpa">
+                {[...feitas].reverse().map((f) => (
+                  <li key={f.id} class="sugestao">
+                    <strong>{f.resumo}</strong>
+                    <span class="ajuda">
+                      {f.arquivo}. Cópia do original: {f.copia}
+                    </span>
+                    <button type="button" aria-label={`Desfazer: ${f.resumo}`} onClick={() => void desfazer(f)}>
+                      Desfazer
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <p class="ajuda">Use “Revisar de novo” para medir o efeito na tela.</p>
+            </section>
+          )}
+          <div class="filtros">
+            <Escolha
+              rotulo="Prioridade"
+              valor={filtro.prioridade}
+              mudar={(v) => setFiltro({ ...filtro, prioridade: v })}
+              opcoes={[['', 'Todas'], ...Object.entries(PRIORIDADE)]}
+            />
+            <Escolha
+              rotulo="Situação"
+              valor={filtro.situacao}
+              mudar={(v) => setFiltro({ ...filtro, situacao: v })}
+              opcoes={[
+                ['', 'Todas'],
+                ['confirmado', 'Confirmados'],
+                ['hipotese', 'Hipóteses'],
+              ]}
+            />
+            <Escolha
+              rotulo="Área"
+              valor={filtro.area}
+              mudar={(v) => setFiltro({ ...filtro, area: v })}
+              opcoes={[['', 'Todas'], ...Object.entries(AREAS)]}
+            />
+          </div>
+          <p role="status" class="ajuda">
+            {lista.length} de {todos.length} achados na lista.
+          </p>
+          <ol class="achados">
+            {lista.map((a) => (
+              <li key={a.id} class={`achado ${a.prioridade}`}>
+                <div class="etiquetas">
+                  <span class={`etiqueta ${a.prioridade}`}>{PRIORIDADE[a.prioridade]}</span>
+                  <span class="etiqueta">{a.situacao === 'confirmado' ? 'Confirmado' : 'Hipótese'}</span>
+                  <span class="etiqueta">Confiança {CONFIANCA[a.confianca]}</span>
+                  <span class="etiqueta">{AREAS[a.area]}</span>
+                </div>
+                <h3>{a.titulo}</h3>
+                <p class="onde">
+                  {a.arquivo}
+                  {a.linha ? `, linha ${a.linha}` : ''}
+                </p>
+                <pre>{a.evidencia}</pre>
+                <p>
+                  <strong>Impacto:</strong> {a.impacto}
+                </p>
+                <p>
+                  <strong>O que fazer:</strong> {a.recomendacao}
+                </p>
+                {a.correcao && ab.sessao && (
+                  <button
+                    type="button"
+                    disabled={ocupado}
+                    aria-label={`Ver correção: ${a.titulo}, ${a.arquivo}, linha ${a.linha ?? 1}`}
+                    onClick={() => setCorrigindo(a)}
+                  >
+                    Ver correção
+                  </button>
+                )}
+              </li>
+            ))}
+          </ol>
+          {!lista.length && !ocupado && (
+            <p>{todos.length ? 'Nenhum achado com estes filtros.' : 'Nenhum problema encontrado por estes testes.'}</p>
+          )}
+        </div>
+      )}
+      {corrigindo && ab?.sessao && (
+        <Corrigir
+          a={corrigindo}
+          sessao={ab.sessao}
+          fechar={() => setCorrigindo(null)}
+          pronto={(f, r) => {
+            setFeitas((l) => [...l, f]);
+            setAb({ ...ab, ...r });
+            setCorrigindo(null);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function Corrigir(p: {
+  a: Achado;
+  sessao: string;
+  fechar: () => void;
+  pronto: (f: Feita, r: Awaited<ReturnType<typeof api.aplicar>>['revisao']) => void;
+}) {
+  const c = p.a.correcao;
+  const [texto, setTexto] = useState(c?.pedeTexto?.sugestao ?? '');
+  const [dif, setDif] = useState<LinhaDif[] | null>(null);
+  const [alterado, setAlterado] = useState(false);
+  const [erro, setErro] = useState('');
+  const [fazendo, setFazendo] = useState(false);
+  useEffect(() => {
+    let vivo = true;
+    const t = setTimeout(
+      () =>
+        api.verCorrecao(p.sessao, p.a.id, texto).then(
+          (r) => {
+            if (!vivo) return;
+            setDif(r.dif);
+            setAlterado(r.alterado);
+            setErro('');
+          },
+          (e: Error) => {
+            if (!vivo) return;
+            setDif(null);
+            setErro(e.message);
+          },
+        ),
+      250,
+    );
+    return () => {
+      vivo = false;
+      clearTimeout(t);
+    };
+  }, [texto, p.sessao, p.a.id]);
+  if (!c) return null;
+  const aplicar = async () => {
+    setFazendo(true);
+    try {
+      const r = await api.aplicar(p.sessao, p.a.id, texto);
+      p.pronto(r.feita, r.revisao);
+    } catch (e) {
+      setErro((e as Error).message);
+      setFazendo(false);
+    }
+  };
+  return (
+    <Janela titulo={c.resumo} larga fechar={p.fechar}>
+      <dl class="ficha">
+        <dt>Arquivo</dt>
+        <dd>{c.arquivo}</dd>
+        <dt>Alcance</dt>
+        <dd>{c.alcance}</dd>
+        <dt>Risco</dt>
+        <dd>{c.risco === 'baixo' ? 'Baixo' : 'Médio: confira a página depois'}</dd>
+      </dl>
+      {c.pedeTexto && <Campo rotulo={c.pedeTexto.rotulo} valor={texto} mudar={setTexto} />}
+      {alterado && (
+        <Aviso tipo="atencao">
+          Este arquivo já tem mudanças suas ainda não guardadas no Git. Só as linhas abaixo serão alteradas.
+        </Aviso>
+      )}
+      {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      {dif && (
+        <section class="dif" aria-label="Mudança proposta">
+          {dif.map((l, i) => (
+            <div key={`${l.tipo}-${l.n}-${i}`} class={l.tipo}>
+              <span class="so-leitor">{l.tipo === 'sai' ? 'Sai: ' : l.tipo === 'entra' ? 'Entra: ' : ''}</span>
+              <span class="n" aria-hidden="true">
+                {l.tipo === 'sai' ? '-' : l.tipo === 'entra' ? '+' : ' '} {l.n}
+              </span>
+              <code>{l.texto}</code>
+            </div>
+          ))}
+        </section>
+      )}
+      <p class="ajuda">Antes de gravar, uma cópia do arquivo é guardada na pasta “dados/copias”.</p>
+      <div class="acoes">
+        <button type="button" class="forte" disabled={!dif || fazendo} onClick={() => void aplicar()}>
+          {fazendo ? 'Aplicando…' : 'Autorizo: aplicar esta mudança'}
+        </button>
+        <button type="button" onClick={p.fechar}>
+          Cancelar
+        </button>
+      </div>
+    </Janela>
+  );
+}

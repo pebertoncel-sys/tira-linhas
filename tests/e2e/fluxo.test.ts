@@ -1,0 +1,339 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { cp, readFile, rm, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { unzipSync } from 'fflate';
+import type { Browser, Page } from 'playwright-core';
+import { abrirNavegador, foto, tmp, vigiar } from './apoio.ts';
+
+const { iniciar } = await import('../../server/app.ts');
+const AXE = readFileSync('node_modules/axe-core/axe.min.js', 'utf8');
+let app: Awaited<ReturnType<typeof iniciar>>;
+let nav: Browser;
+
+before(async () => {
+  app = await iniciar(0);
+  nav = await abrirNavegador();
+});
+after(async () => {
+  await nav?.close();
+  await app?.fechar();
+  await rm(tmp, { recursive: true, force: true });
+});
+
+async function pagina(largura = 1366, altura = 850): Promise<{ p: Page; erros: string[] }> {
+  const c = await nav.newContext({
+    viewport: { width: largura, height: altura },
+    acceptDownloads: true,
+    bypassCSP: true,
+  });
+  const p = await c.newPage();
+  const erros = vigiar(p);
+  await p.goto(app.url);
+  return { p, erros };
+}
+
+async function axe(p: Page, onde: string) {
+  await p.evaluate(AXE);
+  const v = await p.evaluate(async () => {
+    const r = await (window as any).axe.run(document, {
+      iframes: false,
+      runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'],
+    });
+    return r.violations.map((x: any) => `${x.id}: ${x.nodes.map((n: any) => n.target.join(' ')).join(', ')}`);
+  });
+  assert.deepEqual(v, [], `axe em ${onde}`);
+}
+
+const semRolagem = async (p: Page, onde: string) =>
+  assert.ok(
+    await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
+    `rolagem lateral em ${onde}`,
+  );
+
+async function ateDirecoes(p: Page) {
+  await p.getByRole('button', { name: 'Novo projeto' }).click();
+  await p.getByLabel('Nome', { exact: true }).fill('Padaria Aurora');
+  await p.getByLabel('O que a pessoa encontra aqui').fill('Pão de fermentação natural, todo dia às 7h');
+  await p.getByLabel('Quem visita e com qual dúvida').fill('Vizinhos que querem saber o que saiu do forno');
+  await p
+    .getByLabel('Ofertas')
+    .fill(
+      'Pão de casa — 800 g, casca firme — R$ 18\nFocaccia — alecrim e sal grosso — R$ 22\nBrioche — manteiga e ovos',
+    );
+  await p.getByLabel('Contato', { exact: true }).fill('Rua das Flores, 10');
+  await p.getByRole('button', { name: 'Propor direções' }).click();
+  await p.getByRole('heading', { name: 'Direções visuais' }).waitFor();
+}
+const previa = (p: Page) => p.frameLocator('iframe[title="Prévia do protótipo"]');
+
+test('fluxo completo: briefing, direções, protótipo, versões e entrega', { timeout: 120_000 }, async () => {
+  const { p, erros } = await pagina();
+  await foto(p, '01-inicio');
+  await axe(p, 'início');
+  await ateDirecoes(p);
+  await p.waitForFunction(() => document.querySelectorAll('.direcao iframe').length === 4);
+  await p.waitForTimeout(1500);
+  await axe(p, 'direções');
+  await foto(p, '03-direcoes', true);
+  assert.equal(await p.locator('.direcao').count(), 4);
+  assert.equal(await p.locator('.etiqueta.azul').count(), 1);
+
+  // Guardar, comparar e combinar
+  await p
+    .getByRole('button', { name: /^Guardar: / })
+    .first()
+    .click();
+  await p
+    .getByRole('button', { name: /^Comparar: / })
+    .nth(0)
+    .click();
+  await p
+    .getByRole('button', { name: /^Comparar: / })
+    .nth(1)
+    .click();
+  await p.getByRole('button', { name: 'Comparar 2/2' }).click();
+  await p.waitForTimeout(1200);
+  await axe(p, 'comparar');
+  await foto(p, '04-comparar');
+  await p.keyboard.press('Escape');
+  await p.getByRole('button', { name: 'Combinar', exact: true }).click();
+  await p.getByRole('button', { name: 'Guardar combinação' }).click();
+  assert.equal(await p.locator('.direcao').count(), 5);
+  await p.getByRole('button', { name: 'Outras direções' }).click();
+  assert.equal(await p.locator('.direcao').count(), 6, 'as guardadas ficam');
+
+  // Protótipo navegável
+  await p
+    .getByRole('button', { name: /^Usar esta: / })
+    .first()
+    .click();
+  await previa(p).getByRole('heading', { level: 1 }).waitFor();
+  await axe(p, 'protótipo');
+  await foto(p, '05-prototipo');
+  await previa(p).getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Contato' }).click();
+  await previa(p).getByLabel('Seu nome').waitFor();
+  await p.waitForFunction(
+    () => (document.querySelector('.em-linha select') as HTMLSelectElement).value === 'contato.html',
+  );
+  // Estados do formulário
+  const env = previa(p).locator('form button');
+  await env.click();
+  assert.ok(await previa(p).getByText('Preencha este campo: seu nome.').isVisible());
+  await previa(p).getByLabel('Seu nome').fill('Ana');
+  await previa(p).getByLabel('Telefone ou e-mail').fill('1');
+  await previa(p).getByLabel('O que você precisa').fill('Pão');
+  await previa(p).getByLabel('Estado do protótipo').selectOption('erro');
+  await env.click();
+  await previa(p).getByText('O envio falhou nesta simulação').waitFor();
+  assert.equal(await previa(p).getByLabel('Seu nome').inputValue(), 'Ana');
+  await previa(p).getByLabel('Estado do protótipo').selectOption('sucesso');
+  await env.click();
+  await previa(p).getByText('Simulação concluída').waitFor();
+  // Busca e estados da lista
+  await p.locator('.em-linha select').selectOption('ofertas.html');
+  await previa(p).getByLabel('Buscar nas ofertas').fill('zzz');
+  assert.ok(await previa(p).getByText('Nada encontrado').isVisible());
+  await previa(p).getByLabel('Buscar nas ofertas').fill('focaccia');
+  assert.ok(await previa(p).getByText('1 oferta encontrada').isVisible());
+
+  // Editar uma seção, guardar versão, voltar
+  await p.locator('.em-linha select').selectOption('index.html');
+  await p.locator('.secao-item summary').first().click();
+  await p.locator('.secao-item').first().getByLabel('Título').fill('Pão quente às sete');
+  await previa(p).getByRole('heading', { name: 'Pão quente às sete' }).waitFor();
+  await p.getByRole('button', { name: /^Versões/ }).click();
+  await p.getByLabel('Nome da versão').fill('Primeira');
+  await p.getByRole('button', { name: 'Guardar versão' }).click();
+  await p.getByRole('button', { name: 'Seções' }).click();
+  await p.locator('.secao-item summary').first().click();
+  await p.locator('.secao-item').first().getByLabel('Título').fill('Outro título');
+  await p.getByRole('button', { name: /^Versões/ }).click();
+  await p.getByRole('button', { name: 'Comparar Primeira com o atual' }).click();
+  await p.getByRole('cell', { name: 'Outro título' }).waitFor();
+  await p.keyboard.press('Escape');
+  await p.getByRole('button', { name: 'Voltar para Primeira' }).click();
+  await previa(p).getByRole('heading', { name: 'Pão quente às sete' }).waitFor();
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  await previa(p).getByRole('heading', { name: 'Outro título' }).waitFor();
+
+  // Entrega
+  await p.getByRole('button', { name: 'Entrega' }).click();
+  await axe(p, 'entrega');
+  await foto(p, '07-entrega');
+  const [d] = await Promise.all([
+    p.waitForEvent('download'),
+    p.getByRole('button', { name: 'Baixar site (.zip)' }).click(),
+  ]);
+  assert.equal(d.suggestedFilename(), 'padaria-aurora.zip');
+  const z = unzipSync(new Uint8Array(await readFile(await d.path())));
+  const pasta = path.join(tmp, 'zip');
+  for (const [n, b] of Object.entries(z)) {
+    await cp(await d.path(), path.join(pasta, n)).catch(() => undefined);
+    await writeFile(path.join(pasta, n), b);
+  }
+  // O site exportado abre sozinho, direto do disco
+  const c2 = await nav.newContext();
+  const s = await c2.newPage();
+  const errosSite = vigiar(s);
+  await s.goto(`file:///${path.join(pasta, 'index.html').replaceAll('\\', '/')}`);
+  await s.getByRole('heading', { name: 'Outro título' }).waitFor();
+  assert.ok(
+    await s.evaluate(async () => {
+      await document.fonts.ready;
+      return [...document.fonts].some((f) => f.status === 'loaded');
+    }),
+  );
+  await s.getByRole('navigation', { name: 'Principal' }).getByRole('link', { name: 'Ofertas' }).click();
+  await s.getByLabel('Buscar nas ofertas').waitFor();
+  assert.deepEqual(errosSite, []);
+  await c2.close();
+
+  // Salva e reabre
+  await p.getByText('Salvo', { exact: true }).waitFor();
+  await p.reload();
+  await p
+    .getByRole('button', { name: /Padaria Aurora \(?\d?/ })
+    .first()
+    .click();
+  await previa(p).getByRole('heading', { name: 'Outro título' }).waitFor();
+  assert.deepEqual(erros, []);
+  await p.context().close();
+});
+
+test('revisão de pasta: mede, mostra a mudança, aplica e desfaz', { timeout: 120_000 }, async () => {
+  const site = path.join(tmp, 'site');
+  await cp('tests/fixtures/site-com-problemas', site, { recursive: true });
+  const original = await readFile(path.join(site, 'estilo.css'));
+  const { p, erros } = await pagina();
+  await p.getByRole('button', { name: 'Revisar um site existente' }).click();
+  await p.getByLabel('Caminho da pasta').fill(site);
+  await p.getByRole('button', { name: 'Revisar', exact: true }).click();
+  await p.getByRole('heading', { name: 'Resultado', exact: true }).waitFor({ timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelector('.andamento')?.textContent === '', null, { timeout: 60_000 });
+  const textos = await p.locator('.achado h3').allTextContents();
+  for (const t of [
+    'A página passa da largura da tela',
+    'Contraste insuficiente no texto',
+    'Foco do teclado não muda a aparência',
+    'Imagem sem texto alternativo',
+  ])
+    assert.ok(textos.includes(t), `${t}\n${textos.join('\n')}`);
+  await axe(p, 'revisão');
+  await foto(p, '06-revisao');
+  const antes = textos.filter((t) => t === 'Largura fixa grande').length;
+  await p.getByRole('button', { name: /^Ver correção: Largura fixa grande/ }).click();
+  await p.locator('.dif .entra').getByText('max-width: 100%').waitFor();
+  await axe(p, 'correção');
+  await foto(p, '06b-correcao');
+  assert.deepEqual(await readFile(path.join(site, 'estilo.css')), original, 'ver não altera');
+  await p.getByRole('button', { name: /^Autorizo/ }).click();
+  await p.getByRole('heading', { name: 'Correções feitas' }).waitFor();
+  assert.ok((await readFile(path.join(site, 'estilo.css'), 'utf8')).includes('max-width: 100%'));
+  await p.getByRole('button', { name: 'Revisar de novo' }).click();
+  await p.waitForFunction(() => document.querySelector('.andamento')?.textContent === '', null, { timeout: 60_000 });
+  const depois = await p.locator('.achado h3').allTextContents();
+  assert.ok(!depois.includes('A página passa da largura da tela'), 'a rolagem lateral sumiu na medição');
+  assert.equal(depois.filter((t) => t === 'Largura fixa grande').length, antes - 1);
+  await p.getByRole('button', { name: /^Desfazer:/ }).click();
+  await p.waitForFunction(() => !document.querySelector('[aria-label="Correções feitas"]'));
+  assert.deepEqual(await readFile(path.join(site, 'estilo.css')), original);
+  assert.deepEqual(
+    erros.filter((e) => !/Content Security|404/.test(e)),
+    [],
+  );
+  await p.context().close();
+});
+
+test('teclado: pular para o conteúdo, etapas e janela com Esc', { timeout: 60_000 }, async () => {
+  const { p } = await pagina();
+  await p.keyboard.press('Tab');
+  assert.equal(await p.evaluate(() => document.activeElement?.textContent?.trim()), 'Ir para o conteúdo');
+  await p.keyboard.press('Enter');
+  for (let i = 0; i < 4; i++) {
+    await p.keyboard.press('Tab');
+    if ((await p.evaluate(() => document.activeElement?.textContent)) === 'Novo projeto') break;
+  }
+  await p.keyboard.press('Enter');
+  await p.getByRole('heading', { name: 'O que este site precisa fazer?' }).waitFor();
+  await p.getByLabel('Nome', { exact: true }).focus();
+  await p.keyboard.type('Teste');
+  await p.getByRole('button', { name: 'Propor direções' }).focus();
+  await p.keyboard.press('Enter');
+  await p.getByRole('heading', { name: 'Direções visuais' }).waitFor();
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'conteudo');
+  const b = p.getByRole('button', { name: /^Ajustar: / }).first();
+  await b.focus();
+  await p.keyboard.press('Enter');
+  await p.getByRole('dialog').waitFor();
+  await axe(p, 'ajustar');
+  await p.keyboard.press('Escape');
+  await p.getByRole('dialog').waitFor({ state: 'detached' });
+  assert.ok(await b.evaluate((e) => e === document.activeElement), 'foco volta ao botão');
+  await p.context().close();
+});
+
+for (const [l, a] of [
+  [360, 740],
+  [768, 1024],
+  [1366, 850],
+] as const)
+  test(`telas da aplicação em ${l}px: sem rolagem lateral e sem falha do axe`, { timeout: 90_000 }, async () => {
+    const { p, erros } = await pagina(l, a);
+    await semRolagem(p, 'início');
+    await ateDirecoes(p);
+    await p.getByRole('button', { name: 'Briefing' }).click();
+    await semRolagem(p, 'briefing');
+    await axe(p, 'briefing');
+    await foto(p, `02-briefing-${l}`);
+    for (const t of ['Direções', 'Protótipo', 'Revisão', 'Entrega']) {
+      if (t === 'Protótipo') {
+        await p
+          .getByRole('button', { name: /^Usar esta: / })
+          .first()
+          .click();
+        await p.waitForTimeout(1000);
+      } else await p.getByRole('button', { name: t, exact: true }).click();
+      await semRolagem(p, t);
+      await axe(p, t);
+      await foto(p, `tela-${t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}-${l}`);
+    }
+    assert.deepEqual(erros, []);
+    await p.context().close();
+  });
+
+test('falhas: servidor fora do ar e conflito não perdem trabalho', { timeout: 60_000 }, async () => {
+  const { p } = await pagina();
+  await p.getByRole('button', { name: 'Novo projeto' }).click();
+  await p.route('**/api/**', (r) => r.abort());
+  await p.getByLabel('Nome', { exact: true }).fill('Sem rede');
+  await p.getByText('O projeto não foi salvo.').waitFor();
+  assert.equal(await p.getByLabel('Nome', { exact: true }).inputValue(), 'Sem rede');
+  await p.unroute('**/api/**');
+  await p.getByRole('button', { name: 'Tentar de novo' }).click();
+  await p.getByText('Salvo', { exact: true }).waitFor();
+  // Outra janela salva o mesmo projeto
+  const q = await p.context().newPage();
+  await q.goto(app.url);
+  await q.getByRole('button', { name: /^Sem rede/ }).click();
+  await q.getByLabel('Contato', { exact: true }).fill('da outra janela');
+  await q.getByText('Salvo', { exact: true }).waitFor();
+  await p.getByLabel('Contato', { exact: true }).fill('desta janela');
+  await p.getByText('Outra janela salvou este projeto').waitFor();
+  await p.getByRole('button', { name: 'Salvar como cópia' }).click();
+  await p.getByText('Salvo', { exact: true }).waitFor();
+  assert.equal(await p.getByLabel('Contato', { exact: true }).inputValue(), 'desta janela');
+  // Exportação com erro
+  await p.getByRole('button', { name: 'Direções', exact: true }).click();
+  await p.getByRole('button', { name: 'Propor direções' }).click();
+  await p
+    .getByRole('button', { name: /^Usar esta: / })
+    .first()
+    .click();
+  await p.getByRole('button', { name: 'Entrega' }).click();
+  await p.route('**/api/exportar', (r) => r.fulfill({ status: 500, json: { erro: 'Disco cheio.' } }));
+  await p.getByRole('button', { name: 'Baixar site (.zip)' }).click();
+  await p.getByText('A exportação falhou.').waitFor();
+  await p.context().close();
+});

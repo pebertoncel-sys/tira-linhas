@@ -1,0 +1,76 @@
+import type { LinhaDif } from '../audit/estatico.ts';
+import type { Achado, Projeto } from '../core/tipos.ts';
+
+const meta = (n: string) => document.querySelector<HTMLMetaElement>(`meta[name="${n}"]`)?.content ?? '';
+const TOKEN = meta('tl-token');
+export const ORIGEM_PREVIA = meta('tl-previa');
+
+export class ErroApi extends Error {
+  status: number;
+  constructor(m: string, status: number) {
+    super(m);
+    this.status = status;
+  }
+}
+
+async function pedir(metodo: string, rota: string, dados?: unknown): Promise<Response> {
+  let r: Response;
+  try {
+    r = await fetch(`/api/${rota}`, {
+      method: metodo,
+      headers: { 'x-tira-linhas': TOKEN, ...(dados ? { 'content-type': 'application/json' } : {}) },
+      ...(dados ? { body: JSON.stringify(dados) } : {}),
+    });
+  } catch {
+    throw new ErroApi('O servidor local não respondeu. Confira se o terminal com “npm start” está aberto.', 0);
+  }
+  if (!r.ok) {
+    const e = (await r.json().catch(() => ({}))) as { erro?: string };
+    throw new ErroApi(e.erro ?? 'Algo falhou.', r.status);
+  }
+  return r;
+}
+
+const json = async <T>(metodo: string, rota: string, dados?: unknown): Promise<T> =>
+  (await pedir(metodo, rota, dados)).json() as Promise<T>;
+
+export interface ResultadoRevisao {
+  paginas: string[];
+  achados: Achado[];
+  limites: string[];
+  alterados: string[];
+}
+export interface AberturaRevisao extends ResultadoRevisao {
+  sessao: string | null;
+  raiz: string;
+  base: string;
+}
+export interface Feita {
+  id: string;
+  arquivo: string;
+  copia: string;
+  resumo: string;
+}
+
+export const api = {
+  listar: () => json<{ id: string; nome: string; atualizadoEm: string }[]>('GET', 'projetos'),
+  ler: (id: string) => json<Projeto>('GET', `projetos/${id}`),
+  gravar: (p: Projeto) => json<Projeto>('PUT', `projetos/${p.id}`, p),
+  lixeira: (id: string) => json<{ ok: true }>('DELETE', `projetos/${id}`),
+  previa: (projeto: Projeto) => json<{ base: string; paginas: string[] }>('POST', 'previa', { projeto }),
+  exportar: async (projeto: Projeto) => (await pedir('POST', 'exportar', { projeto })).blob(),
+  revisarPasta: (pasta: string) => json<AberturaRevisao>('POST', 'revisar/pasta', { pasta }),
+  revisarHtml: (html: string) => json<AberturaRevisao>('POST', 'revisar/html', { html }),
+  revisarDeNovo: (sessao: string) => json<ResultadoRevisao>('POST', 'revisar/de-novo', { sessao }),
+  verCorrecao: (sessao: string, id: string, texto: string) =>
+    json<{ dif: LinhaDif[]; alterado: boolean }>('POST', 'correcao/ver', { sessao, id, texto }),
+  aplicar: (sessao: string, id: string, texto: string) =>
+    json<{ feita: Feita; revisao: ResultadoRevisao }>('POST', 'correcao/aplicar', {
+      sessao,
+      id,
+      texto,
+      autorizo: true,
+    }),
+  desfazer: (sessao: string, id: string) =>
+    json<{ revisao: ResultadoRevisao }>('POST', 'correcao/desfazer', { sessao, id }),
+};

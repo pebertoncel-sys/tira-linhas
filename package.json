@@ -1,0 +1,52 @@
+{
+  "name": "tira-linhas",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Oficina local e open source para conceber, prototipar e revisar sites.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "start": "vite build --logLevel warn && node server/main.ts",
+    "dev": "vite build --watch",
+    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsc --noEmit",
+    "format": "biome check --write .",
+    "lint": "biome check .",
+    "test": "node --test tests/unit/*.test.ts",
+    "test:e2e": "vite build --logLevel warn && node --test --test-concurrency=1 tests/e2e/*.test.ts",
+    "audit": "node server/cli.ts"
+  },
+  "dependencies": {
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource-variable/atkinson-hyperlegible-next": "^5.3.0",
+    "@fontsource-variable/big-shoulders": "^5.3.0",
+    "@fontsource-variable/bitter": "^5.3.0",
+    "@fontsource-variable/bricolage-grotesque": "^5.3.0",
+    "@fontsource-variable/familjen-grotesk": "^5.3.0",
+    "@fontsource-variable/fraunces": "^5.3.0",
+    "@fontsource-variable/hanken-grotesk": "^5.3.0",
+    "@fontsource-variable/literata": "^5.3.0",
+    "@fontsource-variable/newsreader": "^5.3.0",
+    "@fontsource-variable/schibsted-grotesk": "^5.3.0",
+    "@fontsource-variable/sora": "^5.3.0",
+    "@fontsource-variable/unbounded": "^5.3.0",
+    "@fontsource/young-serif": "^5.3.0",
+    "axe-core": "^4.14.1",
+    "css-tree": "^3.2.1",
+    "fflate": "^0.8.3",
+    "parse5": "^8.1.1",
+    "preact": "^11.2.0"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.10",
+    "@preact/preset-vite": "^2.10.6",
+    "@types/css-tree": "^3.2.0",
+    "@types/node": "^26.6.11",
+    "playwright-core": "^1.65.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
+  }
+}

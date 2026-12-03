@@ -1,0 +1,228 @@
+import assert from 'node:assert/strict';
+import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { request } from 'node:http';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { after, before, test } from 'node:test';
+import { unzipSync } from 'fflate';
+import type { Aplicacao } from '../../server/app.ts';
+import { analisarBrief, briefVazio } from '../../src/core/brief.ts';
+import { proporDirecoes } from '../../src/core/direcoes.ts';
+import { escolherDirecao, novoProjeto } from '../../src/core/projeto.ts';
+import type { Achado, Projeto } from '../../src/core/tipos.ts';
+
+const tmp = await mkdtemp(path.join(tmpdir(), 'tl-'));
+process.env.TIRA_LINHAS_DADOS = path.join(tmp, 'dados');
+const { iniciar } = await import('../../server/app.ts');
+const { caminhoSeguro } = await import('../../server/caminhos.ts');
+const site = path.join(tmp, 'site');
+let app: Aplicacao;
+let token = '';
+
+type R = { status: number; corpo: any; bruto: Buffer };
+function pedir(
+  metodo: string,
+  rota: string,
+  dados?: unknown,
+  cab: Record<string, string> = {},
+  base = app.url,
+): Promise<R> {
+  const u = new URL(rota, base);
+  return new Promise((ok, falha) => {
+    const r = request(
+      u,
+      {
+        method: metodo,
+        headers: { 'x-tira-linhas': token, ...(dados ? { 'content-type': 'application/json' } : {}), ...cab },
+      },
+      (s) => {
+        const p: Buffer[] = [];
+        s.on('data', (x) => p.push(x));
+        s.on('end', () => {
+          const bruto = Buffer.concat(p);
+          let corpo: unknown = bruto.toString();
+          try {
+            corpo = JSON.parse(bruto.toString());
+          } catch {
+            /* texto */
+          }
+          ok({ status: s.statusCode ?? 0, corpo, bruto });
+        });
+      },
+    );
+    r.on('error', falha);
+    r.end(dados ? JSON.stringify(dados) : undefined);
+  });
+}
+const post = (rota: string, d: unknown) => pedir('POST', `/api/${rota}`, d);
+const projeto = (): Projeto => {
+  const b = { ...briefVazio(), nome: 'Padaria', oferta: 'Pão' };
+  return escolherDirecao(
+    { ...novoProjeto('p-teste', 'x'), brief: b, nome: 'Padaria' },
+    proporDirecoes(analisarBrief(b).efetivo, 0)[0]!,
+    'v',
+    'x',
+  );
+};
+
+before(async () => {
+  app = await iniciar(0);
+  token = /tl-token" content="([^"]+)"/.exec((await pedir('GET', '/')).corpo)![1]!;
+});
+after(async () => {
+  await app.fechar();
+  await rm(tmp, { recursive: true, force: true });
+});
+
+test('segurança: sem código, com outra origem ou outro host, recusa', async () => {
+  assert.equal((await pedir('GET', '/api/projetos', undefined, { 'x-tira-linhas': 'x' })).status, 403);
+  assert.equal((await pedir('GET', '/api/projetos', undefined, { origin: 'http://malicioso.test' })).status, 403);
+  assert.equal((await pedir('GET', '/api/projetos', undefined, { origin: app.previa })).status, 403);
+  assert.equal((await pedir('GET', '/', undefined, { host: 'malicioso.test' })).status, 403);
+  assert.equal((await pedir('GET', '/../package.json')).status, 404);
+  assert.equal((await pedir('GET', '/%2e%2e%2fpackage.json')).status, 403);
+  assert.equal((await pedir('GET', '/%')).status, 400);
+});
+
+test('caminhos: recusa sair da pasta, ocultos e fluxo alternativo', async () => {
+  await cp('tests/fixtures/site-com-problemas', site, { recursive: true });
+  await writeFile(path.join(site, '.env'), 'SEGREDO=1');
+  for (const x of ['../x', '..\\x', '.env', 'a/../../x', 'C:/Windows/win.ini', 'index.html::$DATA', 'node_modules/a'])
+    await assert.rejects(caminhoSeguro(site, x), x);
+  await writeFile(path.join(tmp, 'fora.html'), 'x');
+  let criou = true;
+  await symlink(tmp, path.join(site, 'atalho'), 'junction').catch(() => {
+    criou = false;
+  });
+  if (criou) await assert.rejects(caminhoSeguro(site, 'atalho/fora.html'));
+  await rm(path.join(site, 'atalho'), { force: true, recursive: true });
+});
+
+test('projetos: grava, lê, recusa conflito e move para a lixeira', async () => {
+  const p = projeto();
+  const a = await pedir('PUT', '/api/projetos/p-teste', p);
+  assert.equal(a.corpo.revisao, 1);
+  assert.equal((await pedir('PUT', '/api/projetos/p-teste', p)).status, 409);
+  assert.equal((await pedir('PUT', '/api/projetos/p-teste', { ...p, revisao: 1 })).corpo.revisao, 2);
+  assert.equal((await pedir('GET', '/api/projetos/p-teste')).corpo.nome, 'Padaria');
+  assert.equal((await pedir('GET', '/api/projetos')).corpo.length, 1);
+  assert.equal((await pedir('PUT', '/api/projetos/p-outro', { ...p, id: 'p-outro', esquema: 9 })).status, 422);
+  assert.equal((await pedir('DELETE', '/api/projetos/p-teste')).status, 200);
+  assert.equal((await pedir('GET', '/api/projetos/p-teste')).status, 404);
+});
+
+test('projeto danificado no disco: avisa e não substitui', async () => {
+  const f = path.join(tmp, 'dados/projetos/p-ruim.json');
+  await writeFile(f, '{quebrado');
+  assert.equal((await pedir('GET', '/api/projetos/p-ruim')).status, 422);
+  assert.equal((await pedir('PUT', '/api/projetos/p-ruim', { ...projeto(), id: 'p-ruim' })).status, 422);
+  assert.equal(await readFile(f, 'utf8'), '{quebrado');
+});
+
+test('prévia: outra origem, página, fonte e bloqueio externo', async () => {
+  const r = (await post('previa', { projeto: projeto() })).corpo;
+  assert.notEqual(new URL(r.base).origin, new URL(app.url).origin);
+  const pg = await pedir('GET', 'index.html', undefined, {}, r.base);
+  assert.equal(pg.status, 200);
+  assert.ok(pg.corpo.includes('__tl/medidor.js'));
+  const css = await pedir('GET', 'tokens.css', undefined, {}, r.base);
+  const fonte = /fontes\/[^"]+/.exec(css.corpo)![0];
+  assert.equal((await pedir('GET', fonte, undefined, {}, r.base)).bruto.subarray(0, 4).toString(), 'wOF2');
+  assert.equal((await pedir('GET', '/codigo-errado/index.html', undefined, {}, r.base)).status, 404);
+  assert.equal((await pedir('POST', 'index.html', {}, {}, r.base)).status, 405);
+});
+
+test('prévia e exportação com erro: mensagem clara', async () => {
+  const vazio = novoProjeto('p-vazio', 'x');
+  for (const rota of ['previa', 'exportar']) {
+    const r = await post(rota, { projeto: vazio });
+    assert.equal(r.status, 400);
+    assert.ok(r.corpo.erro.includes('Escolha uma direção'));
+  }
+  assert.equal((await post('previa', { projeto: { x: 1 } })).status, 422);
+  assert.equal((await post('nao-existe', {})).status, 404);
+});
+
+test('exportação: ZIP abre, tem tudo e é igual à prévia', async () => {
+  const p = projeto();
+  const z = unzipSync(new Uint8Array((await post('exportar', { projeto: p })).bruto));
+  for (const n of [
+    'index.html',
+    'ofertas.html',
+    'contato.html',
+    'estilos.css',
+    'tokens.css',
+    'tokens.json',
+    'script.js',
+    'ENTREGA.md',
+    'projeto-tira-linhas.json',
+  ])
+    assert.ok(z[n], n);
+  assert.ok(Object.keys(z).some((n) => n.endsWith('.woff2')));
+  assert.ok(Object.keys(z).some((n) => n.startsWith('fontes/LICENCA')));
+  const txt = (n: string) => new TextDecoder().decode(z[n]);
+  JSON.parse(txt('tokens.json'));
+  assert.equal(JSON.parse(txt('projeto-tira-linhas.json')).nome, 'Padaria');
+  assert.ok(!txt('index.html').includes('__tl'));
+  assert.ok(!/https?:\/\//.test(txt('index.html') + txt('estilos.css') + txt('tokens.css') + txt('script.js')));
+});
+
+test('revisão: pasta errada tem mensagem clara', async () => {
+  for (const pasta of ['relativa', path.join(tmp, 'nao-existe'), path.parse(tmp).root, path.join(site, 'index.html')])
+    assert.ok((await post('revisar/pasta', { pasta })).status >= 400, pasta);
+});
+
+test('revisão: aplicar exige autorização, guarda cópia e desfaz byte a byte', async () => {
+  const alvo = path.join(site, 'index.html');
+  const original = await readFile(alvo);
+  const outros = await readFile(path.join(site, 'contato.html'));
+  const r = (await post('revisar/pasta', { pasta: site })).corpo;
+  const a = (r.achados as Achado[]).find((x) => x.regra === 'campo-sem-rotulo')!;
+  const base = { sessao: r.sessao, id: a.id, texto: 'Seu nome' };
+  assert.equal((await post('correcao/aplicar', base)).status, 403);
+  assert.deepEqual(await readFile(alvo), original);
+  assert.ok(
+    (await post('correcao/ver', base)).corpo.dif.some(
+      (l: any) => l.tipo === 'entra' && l.texto.includes('aria-label="Seu nome"'),
+    ),
+  );
+  assert.deepEqual(await readFile(alvo), original);
+  assert.equal((await post('correcao/ver', { ...base, texto: ' ' })).status, 400);
+  const f = (await post('correcao/aplicar', { ...base, autorizo: true })).corpo;
+  assert.ok((await readFile(alvo, 'utf8')).includes('aria-label="Seu nome"'));
+  assert.deepEqual(await readFile(f.feita.copia), original);
+  assert.deepEqual(await readFile(path.join(site, 'contato.html')), outros);
+  const f2r = (f.revisao.achados as Achado[]).find((x) => x.regra === 'tabindex-positivo')!;
+  const f2 = (await post('correcao/aplicar', { sessao: r.sessao, id: f2r.id, autorizo: true })).corpo;
+  assert.equal((await post('correcao/desfazer', { sessao: r.sessao, id: f.feita.id })).status, 409);
+  assert.equal((await post('correcao/desfazer', { sessao: r.sessao, id: f2.feita.id })).status, 200);
+  assert.equal((await post('correcao/desfazer', { sessao: r.sessao, id: f.feita.id })).status, 200);
+  assert.deepEqual(await readFile(alvo), original);
+});
+
+test('revisão: se a pessoa mexeu no arquivo, a correção é recusada e nada se perde', async () => {
+  const alvo = path.join(site, 'index.html');
+  const r = (await post('revisar/pasta', { pasta: site })).corpo;
+  const a = (r.achados as Achado[]).find((x) => x.correcao && x.arquivo === 'index.html')!;
+  const meu = `${await readFile(alvo, 'utf8')}<!-- trabalho meu -->`;
+  await writeFile(alvo, meu);
+  assert.equal(
+    (await post('correcao/aplicar', { sessao: r.sessao, id: a.id, texto: 'x', autorizo: true })).status,
+    409,
+  );
+  assert.equal(await readFile(alvo, 'utf8'), meu);
+});
+
+test('revisão: arquivos ocultos não aparecem nem são servidos', async () => {
+  const r = (await post('revisar/pasta', { pasta: site })).corpo;
+  assert.ok(!JSON.stringify(r).includes('SEGREDO'));
+  assert.equal((await pedir('GET', '.env', undefined, {}, r.base)).status, 403);
+  assert.equal((await pedir('GET', '%2e%2e/fora.html', undefined, {}, r.base)).status >= 400, true);
+});
+
+test('revisão de código colado: sem correção em arquivo', async () => {
+  const r = (await post('revisar/html', { html: '<!doctype html><html><body><img src="x.png"></body></html>' })).corpo;
+  assert.ok(r.achados.length > 2 && r.achados.every((a: Achado) => !a.correcao));
+  assert.equal(r.sessao, null);
+  assert.equal((await post('revisar/html', { html: '  ' })).status, 400);
+});
