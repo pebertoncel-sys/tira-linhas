@@ -12,7 +12,7 @@ import { caminhoSeguro, ErroUsuario, impressao, RAIZ } from './caminhos.ts';
 import { exportarZip } from './exportar.ts';
 import { abrirPasta, desfazerCorrecao, fazerCorrecao, revisarPasta, type Sessao, verCorrecao } from './pasta.ts';
 import { criarServidorPrevia, registrarPrevia, TIPOS } from './previa.ts';
-import { gravarProjeto, lerProjeto, listarProjetos, moverParaLixeira } from './projetos.ts';
+import { gravarProjeto, lerProjeto, listarProjetos, moverParaLixeira, tirarDaLixeira } from './projetos.ts';
 
 const MAX_CORPO = 6_000_000;
 
@@ -88,6 +88,9 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
     if (req.method !== 'POST') throw new ErroUsuario('Rota não encontrada.', 404);
     const c = await corpo(req);
     switch (rota) {
+      case 'projetos/restaurar':
+        await tirarDaLixeira(texto(c.id, 'projeto'));
+        return { ok: true };
       case 'previa': {
         const p = projetoDe(c.projeto);
         if (!p.escolhida || !p.site) throw new ErroUsuario('Escolha uma direção para gerar a prévia.');
@@ -120,7 +123,7 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
           paginas: [nome],
           achados,
           limites: ['Arquivos ligados à página (CSS, imagens, scripts) não foram lidos.'],
-          alterados: [],
+          git: false,
         };
       }
       case 'revisar/de-novo':

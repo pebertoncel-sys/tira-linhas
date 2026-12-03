@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { type ArquivoLido, aplicarTrocas, diferenca, type LinhaDif, revisarArquivos } from '../src/audit/estatico.ts';
@@ -15,7 +15,7 @@ export interface Revisao {
   paginas: string[];
   achados: Achado[];
   limites: string[];
-  alterados: string[];
+  git: boolean;
 }
 
 export interface Feita {
@@ -52,26 +52,6 @@ async function listar(raiz: string): Promise<{ todos: string[]; pulados: Set<str
   };
   await ir('');
   return { todos, pulados };
-}
-
-/** Arquivos com mudanças ainda não guardadas no Git. Só consulta, não altera. */
-function alteradosNoGit(raiz: string): Promise<string[]> {
-  return new Promise((ok) => {
-    execFile(
-      'git',
-      ['--no-optional-locks', '-c', 'core.fsmonitor=false', '-C', raiz, 'status', '--porcelain', '-z', '--', '.'],
-      { timeout: 5000, windowsHide: true },
-      (erro, saida) =>
-        ok(
-          erro
-            ? []
-            : saida
-                .split('\0')
-                .filter((l) => l.length > 3)
-                .map((l) => l.slice(3)),
-        ),
-    );
-  });
 }
 
 export async function abrirPasta(caminho: string): Promise<string> {
@@ -117,7 +97,11 @@ export async function revisarPasta(s: Sessao): Promise<Revisao> {
     paginas: lidos.filter((a) => /\.html?$/i.test(a.caminho)).map((a) => a.caminho),
     achados: s.achados,
     limites,
-    alterados: await alteradosNoGit(s.raiz),
+    // Só vê se a pasta existe. Rodar o git aqui poderia executar comandos configurados nela.
+    git: await stat(path.join(s.raiz, '.git')).then(
+      () => true,
+      () => false,
+    ),
   };
 }
 
@@ -141,22 +125,27 @@ async function preparar(s: Sessao, id: string, textoPessoa: string): Promise<Pre
   return { real, c, antes, depois: aplicarTrocas(antes, c, textoPessoa.trim()) };
 }
 
-export async function verCorrecao(
-  s: Sessao,
-  id: string,
-  texto: string,
-): Promise<{ dif: LinhaDif[]; alterado: boolean }> {
-  const { c, antes, depois } = await preparar(s, id, texto);
-  const alterados = await alteradosNoGit(s.raiz);
-  return {
-    dif: diferenca(antes, depois),
-    alterado: alterados.some((a) => a === c.arquivo || a.endsWith(`/${c.arquivo}`)),
-  };
+export async function verCorrecao(s: Sessao, id: string, texto: string): Promise<{ dif: LinhaDif[] }> {
+  const { antes, depois } = await preparar(s, id, texto);
+  return { dif: diferenca(antes, depois) };
 }
 
-export async function fazerCorrecao(s: Sessao, id: string, texto: string): Promise<Feita> {
+let fila: Promise<unknown> = Promise.resolve();
+/** Uma gravação por vez, para duas correções no mesmo arquivo não se perderem. */
+function umaPorVez<T>(f: () => Promise<T>): Promise<T> {
+  const t = fila.then(f);
+  fila = t.catch(() => undefined);
+  return t;
+}
+
+export const fazerCorrecao = (s: Sessao, id: string, texto: string): Promise<Feita> =>
+  umaPorVez(() => gravarCorrecao(s, id, texto));
+
+export const desfazerCorrecao = (s: Sessao, id: string): Promise<void> => umaPorVez(() => voltarCorrecao(s, id));
+
+async function gravarCorrecao(s: Sessao, id: string, texto: string): Promise<Feita> {
   const { real, c, depois } = await preparar(s, id, texto);
-  const marca = `${Date.now()}-${c.hash.slice(0, 8)}`;
+  const marca = `${Date.now()}-${randomUUID().slice(0, 8)}`;
   const copia = path.join(DADOS, 'copias', marca, path.basename(real));
   await mkdir(path.dirname(copia), { recursive: true });
   await copyFile(real, copia);
@@ -166,7 +155,7 @@ export async function fazerCorrecao(s: Sessao, id: string, texto: string): Promi
   return feita;
 }
 
-export async function desfazerCorrecao(s: Sessao, id: string): Promise<void> {
+async function voltarCorrecao(s: Sessao, id: string): Promise<void> {
   const f = s.feitas.find((x) => x.id === id);
   if (!f) throw new ErroUsuario('Correção não encontrada nesta sessão.', 404);
   const real = await caminhoSeguro(s.raiz, f.arquivo);

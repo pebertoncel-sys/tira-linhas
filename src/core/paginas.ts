@@ -17,10 +17,17 @@ interface Ctx {
 
 const desenho = (c: Ctx, k: number) => arte(c.d.motivo, c.d.paleta, c.d.semente + k * 101);
 const img = (c: Ctx, k: number, classe = 'img') => `<div class="${classe}">${desenho(c, k)}</div>`;
-const linkOferta = (c: Ctx, i: number) => (c.unica ? '#ofertas' : `oferta-${i + 1}.html`);
+/** Na página única, só há destino se a seção estiver visível. */
+const visivel = (c: Ctx, tipo: Secao['tipo']) => c.site.secoes.some((s) => s.tipo === tipo && !s.oculta);
+const semOfertas = (c: Ctx) =>
+  c.unica && !visivel(c, 'ofertas') && !c.site.secoes.some((s) => s.variante === 'indice' && !s.oculta);
+const linkOferta = (c: Ctx, i: number) =>
+  c.unica ? (semOfertas(c) ? '#conteudo' : '#ofertas') : `oferta-${i + 1}.html`;
 const linkAcao = (c: Ctx) => (c.unica ? '#contato' : 'contato.html');
-const botao = (c: Ctx) => `<a class="botao" href="${linkAcao(c)}">${esc(ACAO[c.b.objetivo].botao)}</a>`;
-const segundo = (c: Ctx) => `<a class="botao leve" href="${c.unica ? '#ofertas' : 'ofertas.html'}">Ver tudo</a>`;
+const botao = (c: Ctx) =>
+  c.unica && !visivel(c, 'acao') ? '' : `<a class="botao" href="${linkAcao(c)}">${esc(ACAO[c.b.objetivo].botao)}</a>`;
+const segundo = (c: Ctx) =>
+  semOfertas(c) ? '' : `<a class="botao leve" href="${c.unica ? '#ofertas' : 'ofertas.html'}">Ver tudo</a>`;
 const preco = (i: ItemSecao) => (i.preco ? `<span class="preco">${esc(i.preco)}</span>` : '');
 const etiqueta = (s: Secao) => (s.exemplo ? '<span class="exemplo">Texto de exemplo</span>' : '');
 
@@ -46,6 +53,27 @@ const simulador = (opcoes: [string, string][], id: string) =>
   `<div class="ferramentas"><label for="${id}">Estado do protótipo</label><select id="${id}" data-simular>${opcoes
     .map(([v, t]) => `<option value="${v}">${t}</option>`)
     .join('')}</select></div>`;
+
+/** Atalhos para as seções que existem na página. Sem nenhuma, usa as ofertas. */
+function atalhos(c: Ctx): string {
+  const detalhe = (s: Secao) => {
+    if (s.tipo === 'ofertas') return s.itens.map((i) => i.titulo).join(', ');
+    if (s.tipo === 'processo') return `Em ${s.itens.length} ${s.itens.length === 1 ? 'passo' : 'passos'}`;
+    if (s.tipo === 'sobre') return 'Quem faz e por quê';
+    if (s.tipo === 'perguntas') return s.itens[0]?.titulo ?? '';
+    return '';
+  };
+  const visiveis = c.site.secoes.filter((s) => !s.oculta && s.tipo !== 'hero' && s.tipo !== 'acao');
+  const lista = visiveis.length
+    ? visiveis.map((s) => [`#${ANCORAS[s.tipo]}`, s.titulo, detalhe(s)])
+    : c.itens.slice(0, 4).map((i, k) => [linkOferta(c, k), i.titulo, i.texto]);
+  return lista
+    .map(
+      ([h, t, d]) =>
+        `<a class="atalho" href="${h}"><strong>${esc(t!)}</strong>${d ? `<span class="suave">${esc(d)}</span>` : ''}</a>`,
+    )
+    .join('');
+}
 
 function hero(s: Secao, c: Ctx): string {
   const apoio = s.texto ? `<p class="apoio">${esc(s.texto)}</p>` : '';
@@ -76,15 +104,7 @@ function hero(s: Secao, c: Ctx): string {
     case 'faixa':
       return `<div class="par"><div class="lado">${h1}${apoio}${chamada}</div>${img(c, 1)}</div>`;
     case 'mapa':
-      return miolo(
-        `${h1}${apoio}<div class="guia">${c.itens
-          .slice(0, 4)
-          .map(
-            (i, k) =>
-              `<a class="atalho" href="${linkOferta(c, k)}"><strong>${esc(i.titulo)}</strong><span class="suave">${esc(i.texto)}</span></a>`,
-          )
-          .join('')}</div><div class="chamada">${botao(c)}</div>`,
-      );
+      return miolo(`${h1}${apoio}<div class="guia">${atalhos(c)}</div><div class="chamada">${botao(c)}</div>`);
     default:
       return miolo(
         `<div>${h1}${apoio}${chamada}</div><div class="nota"><p>${c.b.contato ? esc(c.b.contato) : 'Endereço e horário entram aqui.'}</p></div>${img(c, 1, 'tira')}`,
@@ -133,7 +153,7 @@ function processo(s: Secao): string {
 
 function sobre(s: Secao, c: Ctx): string {
   const h = `${etiqueta(s)}<h2 id="t-${s.id}">${esc(s.titulo)}</h2>`;
-  if (s.variante === 'dividido') return `<div class="miolo">${img(c, 3)}<div>${h}<p>${esc(s.texto)}</p></div></div>`;
+  if (s.variante === 'dividido') return `<div class="miolo">${img(c, 11)}<div>${h}<p>${esc(s.texto)}</p></div></div>`;
   return `<div class="miolo"><div>${h}</div><p>${esc(s.texto)}</p></div>`;
 }
 
@@ -159,7 +179,13 @@ function acao(s: Secao, c: Ctx): string {
   return `<div class="miolo"><div><h2 id="t-${s.id}">${esc(s.titulo)}</h2><p>${esc(s.texto)}</p>${corpo}</div></div>`;
 }
 
-const ANCORAS: Partial<Record<Secao['tipo'], string>> = { ofertas: 'ofertas', sobre: 'sobre', acao: 'contato' };
+const ANCORAS: Partial<Record<Secao['tipo'], string>> = {
+  ofertas: 'ofertas',
+  processo: 'como',
+  sobre: 'sobre',
+  perguntas: 'perguntas',
+  acao: 'contato',
+};
 
 function secao(s: Secao, c: Ctx): string {
   const corpo = {
@@ -273,7 +299,7 @@ ${prox && itens.length > 1 ? `<p class="migalha"><a href="oferta-${((k + 1) % it
     c,
     'sobre.html',
     `Sobre | ${b.nome}`,
-    `<section class="secao"><div class="miolo"><div class="detalhe"><div>${sSobre ? etiqueta(sSobre) : ''}<h1>${esc(sSobre?.titulo ?? `Sobre ${b.nome}`)}</h1><p class="apoio">${esc(sSobre?.texto ?? '')}</p></div>${img(c, 3)}</div></div></section>${sProc ? secao(sProc, c) : ''}`,
+    `<section class="secao"><div class="miolo"><div class="detalhe"><div>${sSobre ? etiqueta(sSobre) : ''}<h1>${esc(sSobre?.titulo ?? `Sobre ${b.nome}`)}</h1><p class="apoio">${esc(sSobre?.texto ?? '')}</p></div>${img(c, 11)}</div></div></section>${sProc ? secao(sProc, c) : ''}`,
   );
   arquivos['contato.html'] = casca(
     c,

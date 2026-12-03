@@ -36,7 +36,7 @@ export function useProjeto(inicial: Projeto): Estado {
 
   const salvarAgora = useCallback(async (): Promise<boolean> => {
     clearTimeout(relogio.current);
-    if (emCurso.current) await emCurso.current;
+    while (emCurso.current) await emCurso.current;
     if (gravado.current === ultimo.current) return true;
     const alvo = ultimo.current;
     setSalvo('salvando');
@@ -47,6 +47,10 @@ export function useProjeto(inicial: Projeto): Estado {
         setErro('');
         setConflito(false);
         setSalvo(ultimo.current === alvo ? 'salvo' : 'salvando');
+        if (ultimo.current !== alvo) {
+          clearTimeout(relogio.current);
+          relogio.current = setTimeout(() => void salvarAgora(), 300);
+        }
         return true;
       },
       (e: unknown) => {
@@ -63,7 +67,12 @@ export function useProjeto(inicial: Projeto): Estado {
   }, []);
 
   useEffect(() => {
-    if (pilha.atual === gravado.current) return;
+    if (pilha.atual === gravado.current) {
+      // Voltou ao que está no disco: nada a gravar, a menos que haja gravação em curso.
+      clearTimeout(relogio.current);
+      if (!emCurso.current) setSalvo('salvo');
+      return;
+    }
     setSalvo('salvando');
     clearTimeout(relogio.current);
     relogio.current = setTimeout(() => void salvarAgora(), 700);
@@ -109,7 +118,12 @@ export function useProjeto(inicial: Projeto): Estado {
     conflito,
     salvarCopia: () => {
       revisao.current = 0;
-      mudar((p) => ({ ...p, id: novoId(), nome: `${p.nome} (cópia)` }));
+      // Sem histórico: desfazer não pode voltar ao projeto original e gravar por cima dele.
+      setPilha((s) => ({
+        passado: [],
+        atual: { ...s.atual, id: novoId(), nome: `${s.atual.nome} (cópia)` },
+        futuro: [],
+      }));
     },
     tentarSalvar: () => void salvarAgora(),
     salvarAgora,

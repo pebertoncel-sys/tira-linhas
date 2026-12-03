@@ -4,11 +4,12 @@ import type { Projeto } from '../../core/tipos.ts';
 import { api } from '../api.ts';
 import { Aviso } from '../comum.tsx';
 import { agora, novoId } from '../estado.ts';
+import { anunciar } from '../foco.ts';
 
 export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisar: () => void }) {
   const [lista, setLista] = useState<{ id: string; nome: string; atualizadoEm: string }[] | null>(null);
   const [erro, setErro] = useState('');
-  const [removido, setRemovido] = useState('');
+  const [removido, setRemovido] = useState<{ id: string; nome: string } | null>(null);
   const carregar = () => api.listar().then(setLista, (e: Error) => setErro(e.message));
   useEffect(() => {
     void carregar();
@@ -27,12 +28,12 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
     <div class="inicio">
       <div class="abertura">
         <svg viewBox="0 0 600 250" class="tracos" aria-hidden="true" focusable="false">
-          <path d="M0 18H600" stroke-width="1" />
-          <path d="M0 44H600" stroke-width="2" />
-          <path d="M0 76H600" stroke-width="5" class="azul" />
-          <path d="M0 116H600" stroke-width="11" />
-          <path d="M0 170H600" stroke-width="22" />
-          <path d="M0 222H600" stroke-width="34" class="vermelho" />
+          <path d="M420 18H600" stroke-width="1" />
+          <path d="M340 44H600" stroke-width="2" />
+          <path d="M260 76H600" stroke-width="5" />
+          <path d="M170 116H600" stroke-width="11" />
+          <path d="M90 170H600" stroke-width="22" />
+          <path d="M20 222H600" stroke-width="34" class="azul" />
         </svg>
         <div>
           <h1>Do briefing ao site, traço por traço</h1>
@@ -58,9 +59,28 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
         </div>
       </div>
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
-      <p role="status" class="ajuda">
-        {removido}
-      </p>
+      {removido && (
+        <Aviso>
+          “{removido.nome}” foi para a lixeira. Nada foi apagado.
+          <div class="acoes">
+            <button
+              type="button"
+              onClick={() =>
+                api.tirarDaLixeira(removido.id).then(
+                  () => {
+                    setRemovido(null);
+                    anunciar('Projeto recuperado.');
+                    void carregar();
+                  },
+                  (e: Error) => setErro(e.message),
+                )
+              }
+            >
+              Desfazer
+            </button>
+          </div>
+        </Aviso>
+      )}
       <h2>Projetos</h2>
       {!lista && !erro && <p>Carregando…</p>}
       {lista && !lista.length && <p>Nenhum projeto ainda. Comece com “Novo projeto”.</p>}
@@ -82,7 +102,8 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
               onClick={() =>
                 api.lixeira(p.id).then(
                   () => {
-                    setRemovido(`“${p.nome}” foi para a pasta dados/lixeira. Nada foi apagado.`);
+                    setRemovido(p);
+                    anunciar('Projeto movido para a lixeira. O botão Desfazer está acima da lista.');
                     void carregar();
                   },
                   (e: Error) => setErro(e.message),

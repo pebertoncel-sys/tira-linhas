@@ -61,7 +61,7 @@ export const PARTIDOS: Record<Partido, DadosPartido> = {
   },
   cartaz: {
     nome: 'Cartaz',
-    descricao: 'Um campo de cor inteiro, letra enorme e um desenho que invade o título.',
+    descricao: 'Um campo de cor inteiro, letra enorme e um desenho de ponta a ponta.',
     tom: t(1, 2, 1),
     objetivos: ['vender', 'portfolio', 'inscrever'],
     densidade: 'ampla',
@@ -101,7 +101,7 @@ export const PARTIDOS: Record<Partido, DadosPartido> = {
   },
   faixa: {
     nome: 'Faixas',
-    descricao: 'Faixas de ponta a ponta, com o rótulo fixo à esquerda e o conteúdo à direita.',
+    descricao: 'Faixas de ponta a ponta, com o rótulo à esquerda e o conteúdo à direita.',
     tom: t(0, 1, 0),
     objetivos: ['inscrever', 'contato', 'informar'],
     densidade: 'media',

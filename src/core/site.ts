@@ -71,7 +71,7 @@ const RECEITAS: Record<Partido, Receita> = {
     processo: 'colunas',
     sobre: 'dividido',
     perguntas: 'abre',
-    acao: 'caixa',
+    acao: 'faixa',
     ordem: ['hero', 'ofertas', 'sobre', 'processo', 'perguntas', 'acao'],
   },
   balcao: {
@@ -80,7 +80,7 @@ const RECEITAS: Record<Partido, Receita> = {
     processo: 'trilha',
     sobre: 'dividido',
     perguntas: 'abre',
-    acao: 'caixa',
+    acao: 'linha',
     ordem: ['hero', 'processo', 'ofertas', 'perguntas', 'sobre', 'acao'],
   },
   faixa: {

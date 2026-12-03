@@ -1,7 +1,7 @@
 import { analisarBrief, briefVazio, OBJETIVOS } from './brief.ts';
 import { PARTIDOS } from './direcoes.ts';
 import { PARES } from './fontes.ts';
-import { NOMES_COR } from './paleta.ts';
+import { gerarPaleta, NOMES_COR } from './paleta.ts';
 import { SETORES } from './setores.ts';
 import { atualizarConteudo, montarSite, VARIANTES } from './site.ts';
 import type { Brief, Direcao, Projeto, Versao } from './tipos.ts';
@@ -23,7 +23,9 @@ export function novoProjeto(id: string, agora: string): Projeto {
   };
 }
 
-const temOferta = (b: Brief) => b.oferta.trim().length > 0;
+/** Falso também quando a frase foi trocada por conter afirmação sem base. */
+export const temOferta = (b: Brief) =>
+  b.oferta.trim().length > 0 && analisarBrief(b).efetivo.oferta.trim() === b.oferta.trim();
 
 export function mudarBrief(p: Projeto, brief: Brief): Projeto {
   const antigo = analisarBrief(p.brief).efetivo;
@@ -32,16 +34,27 @@ export function mudarBrief(p: Projeto, brief: Brief): Projeto {
   return { ...p, brief, nome: brief.nome.trim() || 'Projeto sem nome', site };
 }
 
-export function criarVersao(p: Projeto, nome: string, id: string, agora: string): Projeto {
+export const MAX_VERSOES = 30;
+
+/** Acima do limite saem só as versões automáticas, da mais velha para a mais nova. */
+export function criarVersao(p: Projeto, nome: string, id: string, agora: string, automatica = false): Projeto {
   if (!p.escolhida || !p.site) return p;
   const v: Versao = { id, nome, criadaEm: agora, direcao: structuredClone(p.escolhida), site: structuredClone(p.site) };
-  return { ...p, versoes: [...p.versoes, v].slice(-30) };
+  if (automatica) v.automatica = true;
+  const lista = [...p.versoes, v];
+  while (lista.length > MAX_VERSOES) {
+    const i = lista.findIndex((x) => x.automatica);
+    if (i < 0) return p;
+    lista.splice(i, 1);
+  }
+  return { ...p, versoes: lista };
 }
 
 /** Troca de direção. Se já havia protótipo, o estado anterior vira uma versão. */
 export function escolherDirecao(p: Projeto, d: Direcao, id: string, agora: string): Projeto {
+  if (p.site && p.escolhida && JSON.stringify(p.escolhida) === JSON.stringify(d)) return p;
   const mudou = p.escolhida && JSON.stringify(p.escolhida) !== JSON.stringify(d);
-  const base = mudou ? criarVersao(p, `Antes de “${d.nome}”`, id, agora) : p;
+  const base = mudou ? criarVersao(p, `Antes de “${d.nome}”`, id, agora, true) : p;
   const site = montarSite(analisarBrief(p.brief).efetivo, d, p.site, temOferta(p.brief));
   return { ...base, escolhida: d, site };
 }
@@ -50,11 +63,12 @@ export function escolherDirecao(p: Projeto, d: Direcao, id: string, agora: strin
 export function restaurarVersao(p: Projeto, versaoId: string, novoId: string, agora: string): Projeto {
   const v = p.versoes.find((x) => x.id === versaoId);
   if (!v) return p;
-  const guardado = criarVersao(p, `Antes de voltar para “${v.nome}”`, novoId, agora);
+  const guardado = criarVersao(p, `Antes de voltar para “${v.nome}”`, novoId, agora, true);
   return { ...guardado, escolhida: structuredClone(v.direcao), site: structuredClone(v.site) };
 }
 
 const obj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const CHAVES_PALETA = Object.keys(gerarPaleta('papel', 0));
 const COR = /^#[0-9a-f]{6}$/i;
 
 /** Confere um projeto vindo de arquivo. Devolve uma mensagem clara se algo estiver errado. */
@@ -92,11 +106,15 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
     if (!Number.isFinite(d.escala) || Number(d.escala) < 0.9 || Number(d.escala) > 1.6) return false;
     if (!Number.isFinite(d.semente) || typeof d.nome !== 'string') return false;
     if (!Array.isArray(d.justificativa) || !Array.isArray(d.riscos) || !Array.isArray(d.concessoes)) return false;
+    if (![...d.justificativa, ...d.riscos, ...d.concessoes].every((t) => typeof t === 'string')) return false;
+    const paleta = d.paleta;
+    if (!CHAVES_PALETA.every((k) => k in paleta)) return false;
     return Object.entries(d.paleta).every(([k, v]) => {
       if (k === 'estrategia' || k === 'esquema') return typeof v === 'string' && /^[a-z]+$/.test(v);
       if (k === 'matiz') return Number.isFinite(v);
-      if (k === 'arte') return Array.isArray(v) && v.length === 3 && v.every((c) => COR.test(String(c)));
-      return COR.test(String(v));
+      if (k === 'arte')
+        return Array.isArray(v) && v.length === 3 && v.every((c) => typeof c === 'string' && COR.test(c));
+      return typeof v === 'string' && COR.test(v);
     });
   };
   const siteOk = (s: unknown): boolean =>
@@ -111,7 +129,13 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
         Object.hasOwn(VARIANTES, String(c.tipo)) &&
         /^[a-z0-9-]+$/.test(String(c.id)) &&
         Object.hasOwn(VARIANTES[c.tipo as keyof typeof VARIANTES], String(c.variante)) &&
-        c.itens.every((i) => obj(i) && typeof i.titulo === 'string' && typeof i.texto === 'string'),
+        c.itens.every(
+          (i) =>
+            obj(i) &&
+            typeof i.titulo === 'string' &&
+            typeof i.texto === 'string' &&
+            (i.preco === undefined || typeof i.preco === 'string'),
+        ),
     );
   const direcoes = [...(x.direcoes as unknown[]), ...(x.salvas as unknown[])];
   if (x.escolhida) direcoes.push(x.escolhida);

@@ -8,13 +8,15 @@ export function Campo(p: {
   mudar: (v: string) => void;
   linhas?: number;
   dica?: string;
+  erro?: string | undefined;
 }) {
   const id = useId();
   const comum = {
     id,
     value: p.valor,
     placeholder: p.dica,
-    'aria-describedby': p.ajuda ? `${id}-a` : undefined,
+    'aria-describedby': [p.ajuda && `${id}-a`, p.erro && `${id}-e`].filter(Boolean).join(' ') || undefined,
+    'aria-invalid': p.erro ? true : undefined,
     onInput: (e: Event) => p.mudar((e.currentTarget as HTMLInputElement).value),
   };
   return (
@@ -24,6 +26,11 @@ export function Campo(p: {
       {p.ajuda && (
         <span class="ajuda" id={`${id}-a`}>
           {p.ajuda}
+        </span>
+      )}
+      {p.erro && (
+        <span class="erro-campo" id={`${id}-e`}>
+          {p.erro}
         </span>
       )}
     </div>
@@ -105,7 +112,16 @@ export function Janela(p: { titulo: string; fechar: () => void; larga?: boolean;
   const id = useId();
   useEffect(() => {
     const d = ref.current;
+    const origem = document.activeElement;
     if (d && !d.open) d.showModal();
+    return () => {
+      if (d?.open) d.close();
+      // Depois de fechar, o foco volta para quem abriu a janela.
+      setTimeout(() => {
+        if (origem instanceof HTMLElement && origem.isConnected && document.activeElement === document.body)
+          origem.focus();
+      }, 0);
+    };
   }, []);
   return (
     <dialog ref={ref} class={p.larga ? 'larga' : ''} aria-labelledby={id} onClose={p.fechar}>

@@ -153,6 +153,8 @@ export interface Versao {
   id: string;
   nome: string;
   criadaEm: string;
+  /** Criada pelo programa antes de uma mudança grande. */
+  automatica?: true;
   direcao: Direcao;
   site: Site;
 }

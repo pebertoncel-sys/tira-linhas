@@ -5,6 +5,7 @@ import type { Achado, Projeto } from '../../core/tipos.ts';
 import { type AberturaRevisao, api, type Feita } from '../api.ts';
 import { baixar } from '../baixar.ts';
 import { Aviso, Campo, Escolha, Janela } from '../comum.tsx';
+import { anunciar } from '../foco.ts';
 import { medirPagina } from '../medir.ts';
 
 const PRIORIDADE = { imprescindivel: 'Imprescindível', recomendada: 'Recomendada', opcional: 'Opcional' };
@@ -38,6 +39,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
   const [filtro, setFiltro] = useState({ prioridade: '', situacao: '', area: '' });
   const vez = useRef(0);
   const resultado = useRef<HTMLHeadingElement>(null);
+  const tituloFeitas = useRef<HTMLHeadingElement>(null);
   const ocupado = andamento !== '';
 
   useEffect(
@@ -81,6 +83,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
     setLimitesNav([]);
     setAb(null);
     setAndamento('Lendo os arquivos');
+    anunciar('Revisão em andamento.');
     try {
       let x: AberturaRevisao;
       if (modo === 'prototipo' && projeto) {
@@ -90,7 +93,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           raiz: `Protótipo “${projeto.nome}”`,
           ...r,
           achados: [],
-          alterados: [],
+          git: false,
           limites: ['O protótipo foi medido no navegador, do jeito que é exportado.'],
         };
       } else x = modo === 'html' ? await api.revisarHtml(html) : await api.revisarPasta(pasta);
@@ -118,7 +121,10 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
     } catch (e) {
       setErro((e as Error).message);
     } finally {
-      if (vez.current === minha) setAndamento('');
+      if (vez.current === minha) {
+        setAndamento('');
+        setTimeout(() => resultado.current?.focus(), 0);
+      }
     }
   }
 
@@ -128,6 +134,8 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
       const r = await api.desfazer(ab.sessao, f.id);
       setAb({ ...ab, ...r.revisao });
       setFeitas((l) => l.filter((x) => x.id !== f.id));
+      anunciar('Correção desfeita. O arquivo voltou ao que era.');
+      resultado.current?.focus();
       setErro('');
     } catch (e) {
       setErro((e as Error).message);
@@ -205,9 +213,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
             )}
           </div>
         </form>
-        <p role="status" class="andamento">
-          {andamento}
-        </p>
+        <p class="andamento">{andamento}</p>
         {erro && <Aviso tipo="erro">{erro}</Aviso>}
       </div>
 
@@ -218,6 +224,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
               <h2 ref={resultado} tabIndex={-1}>
                 {ocupado && !nav.length ? 'Resultado parcial' : 'Resultado'}
               </h2>
+              <p class="ajuda">Resultado de: {ab.raiz}</p>
               <p>
                 {conta('imprescindivel')} imprescindíveis, {conta('recomendada')} recomendadas, {conta('opcional')}{' '}
                 opcionais em {ab.paginas.length} página(s).
@@ -254,15 +261,16 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
               </ul>
             </details>
           </Aviso>
-          {ab.alterados.length > 0 && (
+          {ab.git && (
             <Aviso tipo="atencao">
-              Esta pasta tem {ab.alterados.length} arquivo(s) com mudanças ainda não guardadas no Git. As correções
-              mexem só no trecho mostrado, mas convém guardar seu trabalho antes.
+              Esta pasta usa Git. Guarde seu trabalho antes de corrigir. As correções mexem só no trecho mostrado.
             </Aviso>
           )}
           {feitas.length > 0 && (
             <section aria-label="Correções feitas">
-              <h3>Correções feitas</h3>
+              <h3 ref={tituloFeitas} tabIndex={-1}>
+                Correções feitas
+              </h3>
               <ul class="lista-limpa">
                 {[...feitas].reverse().map((f) => (
                   <li key={f.id} class="sugestao">
@@ -303,7 +311,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
               opcoes={[['', 'Todas'], ...Object.entries(AREAS)]}
             />
           </div>
-          <p role="status" class="ajuda">
+          <p role="status" aria-live={ocupado ? 'off' : 'polite'} class="ajuda">
             {lista.length} de {todos.length} achados na lista.
           </p>
           <ol class="achados">
@@ -354,6 +362,8 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
             setFeitas((l) => [...l, f]);
             setAb({ ...ab, ...r });
             setCorrigindo(null);
+            anunciar('Correção aplicada. Desfazer está disponível.');
+            setTimeout(() => tituloFeitas.current?.focus(), 50);
           }}
         />
       )}
@@ -370,7 +380,6 @@ function Corrigir(p: {
   const c = p.a.correcao;
   const [texto, setTexto] = useState(c?.pedeTexto?.sugestao ?? '');
   const [dif, setDif] = useState<LinhaDif[] | null>(null);
-  const [alterado, setAlterado] = useState(false);
   const [erro, setErro] = useState('');
   const [fazendo, setFazendo] = useState(false);
   useEffect(() => {
@@ -381,7 +390,6 @@ function Corrigir(p: {
           (r) => {
             if (!vivo) return;
             setDif(r.dif);
-            setAlterado(r.alterado);
             setErro('');
           },
           (e: Error) => {
@@ -419,11 +427,6 @@ function Corrigir(p: {
         <dd>{c.risco === 'baixo' ? 'Baixo' : 'Médio: confira a página depois'}</dd>
       </dl>
       {c.pedeTexto && <Campo rotulo={c.pedeTexto.rotulo} valor={texto} mudar={setTexto} />}
-      {alterado && (
-        <Aviso tipo="atencao">
-          Este arquivo já tem mudanças suas ainda não guardadas no Git. Só as linhas abaixo serão alteradas.
-        </Aviso>
-      )}
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
       {dif && (
         <section class="dif" aria-label="Mudança proposta">

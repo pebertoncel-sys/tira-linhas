@@ -317,8 +317,9 @@ test('falhas: servidor fora do ar e conflito não perdem trabalho', { timeout: 6
   const q = await p.context().newPage();
   await q.goto(app.url);
   await q.getByRole('button', { name: /^Sem rede/ }).click();
+  const gravou = q.waitForResponse((r) => r.request().method() === 'PUT');
   await q.getByLabel('Contato', { exact: true }).fill('da outra janela');
-  await q.getByText('Salvo', { exact: true }).waitFor();
+  await gravou;
   await p.getByLabel('Contato', { exact: true }).fill('desta janela');
   await p.getByText('Outra janela salvou este projeto').waitFor();
   await p.getByRole('button', { name: 'Salvar como cópia' }).click();
@@ -336,4 +337,100 @@ test('falhas: servidor fora do ar e conflito não perdem trabalho', { timeout: 6
   await p.getByRole('button', { name: 'Baixar site (.zip)' }).click();
   await p.getByText('A exportação falhou.').waitFor();
   await p.context().close();
+});
+
+test('foco e retorno: janela, item removido, lixeira; cópia não apaga a outra janela', {
+  timeout: 90_000,
+}, async () => {
+  const { p, erros } = await pagina();
+  const ativo = () => p.evaluate(() => document.activeElement?.tagName);
+  await p.getByRole('button', { name: 'Novo projeto' }).click();
+  await p.getByRole('heading', { name: 'O que este site precisa fazer?' }).waitFor();
+  assert.equal(await p.evaluate(() => document.activeElement?.id), 'conteudo', 'foco ao abrir projeto');
+  await p.getByLabel('Nome', { exact: true }).fill('Foco');
+  await p.getByRole('button', { name: 'Propor direções' }).click();
+  const combinar = p.getByRole('button', { name: 'Combinar' });
+  await combinar.click();
+  await p.getByRole('button', { name: 'Guardar combinação' }).click();
+  await p.getByText('Combinação guardada').waitFor();
+  assert.ok(await combinar.evaluate((e) => e === document.activeElement), 'foco volta após guardar');
+  // Briefing novo avisa que as direções são antigas
+  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByLabel('Setor').selectOption('saude');
+  await p.getByRole('button', { name: 'Ver direções' }).click();
+  await p.getByRole('button', { name: 'Atualizar direções' }).click();
+  await p.getByText('O briefing mudou desde').waitFor({ state: 'detached' });
+  await p
+    .getByRole('button', { name: /^Usar esta: / })
+    .first()
+    .click();
+  await p.locator('.secao-item summary', { hasText: 'Ofertas' }).click();
+  await p
+    .getByRole('button', { name: /^Remover item .* de Ofertas/ })
+    .last()
+    .click();
+  await p.waitForTimeout(200);
+  assert.notEqual(await ativo(), 'BODY', 'foco após remover item');
+  const descer = p.getByRole('button', { name: 'Descer Ofertas' });
+  while (await descer.isEnabled()) await descer.click();
+  await p.waitForTimeout(200);
+  assert.notEqual(await ativo(), 'BODY', 'foco após botão desativado');
+  // Editar e desfazer depressa volta a "Salvo"
+  await p.getByText('Salvo', { exact: true }).waitFor();
+  await p.getByRole('button', { name: 'Desfazer', exact: true }).click();
+  await p.getByRole('button', { name: 'Refazer', exact: true }).click();
+  await p.getByText('Salvo', { exact: true }).waitFor();
+  // Conflito: a cópia não pode desfazer até o projeto original
+  const q = await p.context().newPage();
+  await q.goto(app.url);
+  await q.getByRole('button', { name: /^Foco/ }).click();
+  await q.getByRole('button', { name: 'Briefing' }).click();
+  const gravou = q.waitForResponse((r) => r.request().method() === 'PUT');
+  await q.getByLabel('Contato', { exact: true }).fill('janela B');
+  await gravou;
+  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByLabel('Contato', { exact: true }).fill('janela A');
+  await p.getByRole('button', { name: 'Salvar como cópia' }).click();
+  await p.getByText('Salvo', { exact: true }).waitFor();
+  assert.ok(await p.getByRole('button', { name: 'Desfazer', exact: true }).isDisabled());
+  await q.close();
+  await p.getByRole('button', { name: 'Tira-linhas, ir para o início' }).click();
+  await p.getByRole('button', { name: 'Mover Foco (cópia) para a lixeira' }).click();
+  await p.getByText('foi para a lixeira', { exact: false }).first().waitFor();
+  await p.waitForTimeout(300);
+  assert.notEqual(await ativo(), 'BODY', 'foco após lixeira');
+  await p.getByRole('button', { name: 'Desfazer', exact: true }).click();
+  await p.getByRole('button', { name: 'Mover Foco (cópia) para a lixeira' }).waitFor();
+  // Só o conflito provocado aparece no console
+  assert.deepEqual(
+    erros.filter((e) => !/409/.test(e)),
+    [],
+  );
+  await p.context().close();
+});
+
+test('tela baixa e zoom: a barra fixa não cobre o campo em foco', { timeout: 60_000 }, async () => {
+  for (const [w, h] of [
+    [360, 740],
+    [683, 384],
+    [320, 256],
+  ] as const) {
+    const { p } = await pagina();
+    await p.setViewportSize({ width: w, height: h });
+    await p.getByRole('button', { name: 'Novo projeto' }).click();
+    await p.getByLabel('Nome', { exact: true }).focus();
+    for (let i = 0; i < 12; i++) {
+      const coberto = await p.evaluate(() => {
+        const a = document.activeElement as HTMLElement;
+        const barra = document.querySelector('.acoes.fixas') as HTMLElement;
+        if (barra.contains(a) || a === document.body) return false;
+        const x = a.getBoundingClientRect();
+        const y = barra.getBoundingClientRect();
+        return x.top >= y.top - 2 && x.bottom <= y.bottom + 2 && x.height > 0;
+      });
+      assert.equal(coberto, false, `${w}x${h}, parada ${i}`);
+      await p.keyboard.press('Tab');
+    }
+    await p.context().close();
+  }
 });

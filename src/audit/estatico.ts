@@ -32,6 +32,12 @@ const curto = (s: string, n = 140) => {
   return x.length > n ? `${x.slice(0, n)}…` : x;
 };
 
+/** Em outro conjunto de letras, acentos gravados como UTF-8 sairiam errados. */
+const outroCharset = (s: string) => {
+  const m = /charset\s*=?\s*["']?\s*([\w-]+)/i.exec(s.slice(0, 3000));
+  return m !== null && !/^utf-?8$/i.test(m[1] as string);
+};
+
 function fabrica(arq: ArquivoLido, saida: Achado[]) {
   return (a: Novo) => {
     const id = `${a.regra}-${hashTexto(`${arq.caminho}|${a.inicio ?? 0}|${a.evidencia}`).toString(36)}`;
@@ -49,7 +55,7 @@ function fabrica(arq: ArquivoLido, saida: Achado[]) {
       impacto: a.impacto,
       recomendacao: a.recomendacao,
       origem: 'codigo',
-      ...(a.correcao && !arq.texto.includes('�')
+      ...(a.correcao && !arq.texto.includes('�') && !(a.correcao.pedeTexto && outroCharset(arq.texto))
         ? { correcao: { ...a.correcao, id, arquivo: arq.caminho, hash: arq.hash } }
         : {}),
     });
@@ -87,9 +93,12 @@ const troca = (texto: string, inicio: number, fim: number, depois: string): Troc
 });
 
 /** Posição logo depois do nome da tag: lugar seguro para pôr um atributo. */
-const aposNome = (e: T.Element): number | undefined => {
+const aposNome = (s: string, e: T.Element): number | undefined => {
   const ini = e.sourceCodeLocation?.startTag?.startOffset ?? e.sourceCodeLocation?.startOffset;
-  return ini === undefined ? undefined : ini + 1 + e.tagName.length;
+  if (ini === undefined) return undefined;
+  // O leitor troca alguns nomes (<image> vira img): confere no texto.
+  const fim = ini + 1 + e.tagName.length;
+  return s.slice(ini + 1, fim).toLowerCase() === e.tagName && /[\s/>]/.test(s[fim] ?? '') ? fim : undefined;
 };
 
 function resolver(base: string, ref: string): string {
@@ -104,13 +113,14 @@ function resolver(base: string, ref: string): string {
 export function revisarHtml(arq: ArquivoLido, existentes: ReadonlySet<string>): Achado[] {
   const achados: Achado[] = [];
   const add = fabrica(arq, achados);
-  const s = arq.texto;
+  // A marca BOM no começo confunde o leitor. O espaço mantém as posições.
+  const s = arq.texto.replace(/^\uFEFF/, ' ');
   const inteiro = /<!doctype|<html[\s>]/i.test(s);
   const raiz: T.Node = inteiro
     ? parse(s, { sourceCodeLocationInfo: true })
     : parseFragment(s, { sourceCodeLocationInfo: true });
   const soElemento = 'Só este elemento desta página muda.';
-  const ids = new Map<string, number>();
+  const ids = new Map<string, Set<number | undefined>>();
   const rotulados = new Set<string>();
   const titulos: { n: number; texto: string; pos: number }[] = [];
   let html: T.Element | undefined;
@@ -119,8 +129,10 @@ export function revisarHtml(arq: ArquivoLido, existentes: ReadonlySet<string>): 
   let viewport: T.Element | undefined;
   let temMain = false;
   let estilosNaTag = 0;
+  let temBase = false;
 
   percorrer(raiz, (e) => {
+    if (e.tagName === 'base' && tem(e, 'href')) temBase = true;
     const r = e.tagName === 'label' && atr(e, 'for');
     if (r) rotulados.add(r);
   });
@@ -133,18 +145,20 @@ export function revisarHtml(arq: ArquivoLido, existentes: ReadonlySet<string>): 
       : pos === undefined
         ? ''
         : curto(s.slice(pos, pos + 160));
-    const onde = aposNome(e);
+    const onde = aposNome(s, e);
     const dentro = (t: string) => pais.some((p) => p.tagName === t);
-    const atributo = (txt: string, pedeTexto?: Correcao['pedeTexto']): Novo['correcao'] =>
-      onde === undefined
+    const atributo = (txt: string, pedeTexto?: Correcao['pedeTexto']): Novo['correcao'] => {
+      const velho = e.sourceCodeLocation?.attrs?.[/^ ([\w-]+)=/.exec(txt)?.[1] ?? ''];
+      return onde === undefined
         ? undefined
         : {
             resumo: `Acrescentar${txt.replace(PAUSA, '…')}`,
             alcance: soElemento,
             risco: 'baixo',
-            trocas: [troca(s, onde, onde, txt)],
+            trocas: [velho ? troca(s, velho.startOffset, velho.endOffset, txt.trim()) : troca(s, onde, onde, txt)],
             ...(pedeTexto ? { pedeTexto } : {}),
           };
+    };
     if (e.tagName === 'html') html = e;
     if (e.tagName === 'head') head = e;
     if (e.tagName === 'title' && dentro('head')) temTitulo = textoDe(e).trim().length > 0;
@@ -153,10 +167,12 @@ export function revisarHtml(arq: ArquivoLido, existentes: ReadonlySet<string>): 
     if (tem(e, 'style')) estilosNaTag++;
 
     const id = atr(e, 'id');
-    if (id) {
-      const n = (ids.get(id) ?? 0) + 1;
-      ids.set(id, n);
-      if (n === 2)
+    // Sem posição: cópia criada pelo leitor ao consertar tags cruzadas.
+    if (id && pos !== undefined) {
+      const vistos = ids.get(id) ?? new Set<number | undefined>();
+      const novo = !vistos.has(pos);
+      ids.set(id, vistos.add(pos));
+      if (novo && vistos.size === 2)
         add({
           regra: 'id-repetido',
           titulo: `O id “${id}” aparece mais de uma vez`,
@@ -172,7 +188,7 @@ export function revisarHtml(arq: ArquivoLido, existentes: ReadonlySet<string>): 
       titulos.push({ n: Number(e.tagName[1]), texto: curto(textoDe(e), 60), pos });
 
     if (
-      e.tagName === 'img' &&
+      (e.tagName === 'img' || (e.tagName === 'input' && atr(e, 'type')?.toLowerCase() === 'image')) &&
       !tem(e, 'alt') &&
       atr(e, 'role') !== 'presentation' &&
       atr(e, 'aria-hidden') !== 'true' &&
@@ -316,13 +332,14 @@ export function revisarHtml(arq: ArquivoLido, existentes: ReadonlySet<string>): 
     const alvo = atr(e, e.tagName === 'a' || e.tagName === 'link' ? 'href' : 'src');
     if (
       alvo &&
+      !temBase &&
       ['a', 'link', 'script', 'img', 'source', 'iframe'].includes(e.tagName) &&
       !/^([a-z][a-z0-9+.-]*:|\/\/|#|\?|\{)/i.test(alvo.trim()) &&
       !/[{}<>$]/.test(alvo)
     ) {
       let limpo = alvo.trim().split(/[?#]/)[0] ?? '';
       try {
-        limpo = decodeURI(limpo);
+        limpo = decodeURIComponent(limpo);
       } catch {
         /* endereço malformado: usa como veio */
       }
@@ -391,7 +408,7 @@ export function revisarHtml(arq: ArquivoLido, existentes: ReadonlySet<string>): 
   });
 
   if (inteiro) {
-    const ondeHtml = html?.sourceCodeLocation ? aposNome(html) : undefined;
+    const ondeHtml = html?.sourceCodeLocation ? aposNome(s, html) : undefined;
     if (html && !atr(html, 'lang')?.trim())
       add({
         regra: 'idioma-ausente',
@@ -578,8 +595,13 @@ function revisarCssEm(arq: ArquivoLido, css: string, desvio: number, add: (a: No
     css.replace(/outline\s*:\s*(0|none)[^;}]*/gi, ''),
   );
 
+  const condicoes: string[] = [];
   csstree.walk(ast, {
+    leave(no: csstree.CssNode) {
+      if (no.type === 'Atrule') condicoes.pop();
+    },
     enter(this: csstree.WalkContext, no: csstree.CssNode) {
+      if (no.type === 'Atrule') condicoes.push(no.prelude ? csstree.generate(no.prelude) : '');
       if (no.type === 'Atrule' && no.name === 'media' && no.prelude) {
         if (csstree.generate(no.prelude).includes('prefers-reduced-motion')) movimentoReduzido = true;
       }
@@ -588,34 +610,37 @@ function revisarCssEm(arq: ArquivoLido, css: string, desvio: number, add: (a: No
       const pos = desvio + no.loc.start.offset;
       const regra = this.rule;
       const seletor = regra?.prelude ? csstree.generate(regra.prelude) : '';
-      const media = this.atrule?.name === 'media' && this.atrule.prelude ? csstree.generate(this.atrule.prelude) : '';
+      const media = condicoes.join(' ');
       if (no.important) importantes++;
       for (const c of valor.matchAll(/#[0-9a-f]{3,8}\b|(?:rgb|hsl)a?\([^)]*\)/gi)) cores.add(c[0].toLowerCase());
       if (no.property === 'font-size') tamanhos.add(valor);
       if (/^animation(-name)?$/.test(no.property) && valor !== 'none') animado = true;
 
       if (
-        no.property === 'outline' &&
+        /^outline(-width|-style)?$/.test(no.property) &&
         /^(0|none|0px)(\s|$)/.test(valor) &&
         regra?.loc &&
-        !/:focus:not\(:focus-visible\)/.test(seletor)
+        !/:not\(:focus-visible\)/.test(seletor)
       ) {
         const bloco = csstree.generate(regra.block);
-        const substituto = /box-shadow|border|background|text-decoration/.test(bloco) && /:focus/.test(seletor);
+        const substituto =
+          /(?:box-shadow|border|background|text-decoration)[\w-]*:(?!(?:none|0|0px|transparent|inherit|unset)(?:[;}!]|$))/.test(
+            bloco,
+          ) && /:focus/.test(seletor);
         const interativo = /:focus|(^|[\s,>])(a|button|input|select|textarea|\*)([\s,.:[]|$)|\.btn|botao|button/i.test(
           seletor,
         );
         if (interativo && !substituto) {
-          const novo = seletor
-            .split(',')
-            .map((x) =>
-              /:focus(-visible|-within)?/.test(x)
-                ? x.replace(/:focus(-visible|-within)?/g, ':focus-visible')
-                : `${x}:focus-visible`,
-            )
+          const partes =
+            regra.prelude?.type === 'SelectorList'
+              ? regra.prelude.children.toArray().map((x) => csstree.generate(x))
+              : [];
+          const novo = partes
+            .map((x) => (/:focus/.test(x) ? x.replace(/:focus(-visible)?/g, ':focus-visible') : `${x}:focus-visible`))
             .join(', ');
           const fim = desvio + regra.loc.end.offset;
-          const podeCorrigir = !no.important && !/::/.test(seletor);
+          const podeCorrigir =
+            !no.important && partes.length > 0 && !/::|:focus-within|:(is|where|not|has)\(/.test(seletor);
           add({
             regra: 'foco-apagado',
             titulo: 'Indicação de foco removida',
@@ -624,7 +649,7 @@ function revisarCssEm(arq: ArquivoLido, css: string, desvio: number, add: (a: No
             situacao: comFocoVisivel ? 'hipotese' : 'confirmado',
             confianca: comFocoVisivel ? 'baixa' : 'media',
             inicio: pos,
-            evidencia: `${curto(seletor, 80)} { outline: ${valor} }`,
+            evidencia: `${curto(seletor, 80)} { ${no.property}: ${valor} }`,
             impacto: 'Quem usa teclado pode não ver onde está.',
             recomendacao: 'Mostre um contorno com :focus-visible.',
             correcao: podeCorrigir
@@ -645,7 +670,7 @@ function revisarCssEm(arq: ArquivoLido, css: string, desvio: number, add: (a: No
         px &&
         (no.property === 'width' || no.property === 'min-width') &&
         Number(px[1]) >= 480 &&
-        !/min-width|width>/.test(media)
+        !/min-width|width>|<=?width|print/.test(media)
       ) {
         const bloco = regra?.block ? csstree.generate(regra.block) : '';
         if (!/max-width/.test(bloco)) {

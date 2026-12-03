@@ -4,6 +4,7 @@ import type { Projeto } from '../core/tipos.ts';
 import { baixar, nomeArquivo } from './baixar.ts';
 import { Aviso } from './comum.tsx';
 import { type Estado, useProjeto } from './estado.ts';
+import { anunciar } from './foco.ts';
 import { Briefing } from './telas/Briefing.tsx';
 import { Direcoes } from './telas/Direcoes.tsx';
 import { Entrega } from './telas/Entrega.tsx';
@@ -71,6 +72,16 @@ function Topo(p: { children?: ComponentChildren; inicio: () => void }) {
 export function App() {
   const [projeto, setProjeto] = useState<Projeto | null>(null);
   const [avulsa, setAvulsa] = useState(false);
+  const primeira = useRef(true);
+  const aberto = projeto?.id ?? (avulsa ? 'revisao' : '');
+  useEffect(() => {
+    if (primeira.current) {
+      primeira.current = false;
+      return;
+    }
+    document.getElementById('conteudo')?.focus();
+    scrollTo(0, 0);
+  }, [aberto]);
   const inicio = () => {
     setProjeto(null);
     setAvulsa(false);
@@ -131,13 +142,27 @@ function Oficina({ inicial, sair }: { inicial: Projeto; sair: () => void }) {
       <Topo inicio={() => void encerrar()}>
         <span class="nome-projeto">{p.nome}</span>
         <div class="acoes compactas">
-          <span role="status" class={`salvo ${e.salvo}`}>
-            {SALVO[e.salvo]}
-          </span>
-          <button type="button" class="leve" disabled={!e.podeDesfazer} onClick={e.desfazer}>
+          <span class={`salvo ${e.salvo}`}>{SALVO[e.salvo]}</span>
+          <button
+            type="button"
+            class="leve"
+            disabled={!e.podeDesfazer}
+            onClick={() => {
+              e.desfazer();
+              anunciar('Mudança desfeita.');
+            }}
+          >
             Desfazer
           </button>
-          <button type="button" class="leve" disabled={!e.podeRefazer} onClick={e.refazer}>
+          <button
+            type="button"
+            class="leve"
+            disabled={!e.podeRefazer}
+            onClick={() => {
+              e.refazer();
+              anunciar('Mudança refeita.');
+            }}
+          >
             Refazer
           </button>
         </div>

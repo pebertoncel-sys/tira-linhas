@@ -26,13 +26,19 @@ const dentro = (raiz: string, alvo: string) => {
 export async function caminhoSeguro(raiz: string, relativo: string): Promise<string> {
   if (relativo.includes('\0')) throw new ErroUsuario('Caminho inválido.');
   const partes = relativo.split(/[\\/]/).filter(Boolean);
-  if (partes.some((p) => p.startsWith('.') || p.includes(':') || p === 'node_modules'))
-    throw new ErroUsuario('Arquivo fora do alcance da revisão.', 403);
+  const recusar = (nomes: string[]) => {
+    if (nomes.some((p) => p.startsWith('.') || p.includes(':') || p === 'node_modules'))
+      throw new ErroUsuario('Arquivo fora do alcance da revisão.', 403);
+  };
+  recusar(partes);
   const alvo = path.resolve(raiz, ...partes);
   if (!dentro(raiz, alvo)) throw new ErroUsuario('Caminho fora da pasta.', 403);
   const real = await realpath(alvo).catch(() => {
     throw new ErroUsuario('Arquivo não encontrado.', 404);
   });
-  if (!dentro(await realpath(raiz), real)) throw new ErroUsuario('O atalho aponta para fora da pasta.', 403);
+  const raizReal = await realpath(raiz);
+  if (!dentro(raizReal, real)) throw new ErroUsuario('O atalho aponta para fora da pasta.', 403);
+  // Nome curto do Windows (ENV~1) e atalhos internos só aparecem no caminho real.
+  recusar(path.relative(raizReal, real).split(/[\\/]/).filter(Boolean));
   return real;
 }

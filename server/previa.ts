@@ -79,6 +79,11 @@ export function criarServidorPrevia(origemApp: () => string[]): Server {
       const url = new URL(req.url ?? '/', `http://${host}`);
       const [, codigo = '', ...resto] = decodeURIComponent(url.pathname).split('/');
       const o = vivas.get(codigo);
+      if (o) {
+        // Quem está em uso vai para o fim da fila de descarte.
+        vivas.delete(codigo);
+        vivas.set(codigo, o);
+      }
       if (!o) return fim(404, 'Esta prévia não existe mais. Gere de novo.');
       let rel = resto.join('/');
       if (rel === '__tl/axe.js' || rel === '__tl/medidor.js') {

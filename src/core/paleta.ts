@@ -129,6 +129,8 @@ export function gerarPaleta(
     campo = ajustarContraste(b.campo, [sobreCampo], minCampo);
     sobreCampo = melhorSobre(campo, matiz);
   }
+  // Amarelo com pouca luz vira lama: a arte clareia e troca a terceira cor.
+  const amarelo = matiz >= 55 && matiz <= 125;
   const escuro = b.esquema === 'dark';
   return {
     estrategia,
@@ -149,9 +151,13 @@ export function gerarPaleta(
     erro: ajustarContraste({ l: escuro ? 0.78 : 0.5, c: 0.17, h: 25 }, fundos, 4.6),
     sucesso: ajustarContraste({ l: escuro ? 0.8 : 0.45, c: 0.12, h: 150 }, fundos, 4.6),
     arte: [
-      paraHex({ l: escuro ? 0.5 : 0.62, c: 0.14 * croma, h: matiz }),
+      paraHex({ l: escuro ? 0.5 : amarelo ? 0.8 : 0.62, c: 0.14 * croma, h: matiz }),
       paraHex({ l: escuro ? 0.72 : 0.8, c: 0.11 * croma, h: (matiz + (estrategia === 'mono' ? 0 : 42)) % 360 }),
-      paraHex({ l: escuro ? 0.36 : 0.38, c: 0.1 * croma, h: (matiz + (estrategia === 'giz' ? 150 : 350)) % 360 }),
+      paraHex({
+        l: escuro ? 0.36 : 0.38,
+        c: 0.1 * croma,
+        h: (matiz + (amarelo ? 180 : estrategia === 'giz' ? 150 : 350)) % 360,
+      }),
     ],
   };
 }

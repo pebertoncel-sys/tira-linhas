@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { cp, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { execFileSync } from 'node:child_process';
+import { cp, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
@@ -225,4 +226,69 @@ test('revisão de código colado: sem correção em arquivo', async () => {
   assert.ok(r.achados.length > 2 && r.achados.every((a: Achado) => !a.correcao));
   assert.equal(r.sessao, null);
   assert.equal((await post('revisar/html', { html: '  ' })).status, 400);
+});
+
+/* Casos achados pela revisão adversarial */
+test('adversarial: abrir uma pasta não executa filtro do Git dela', async () => {
+  const d = path.join(tmp, 'git-hostil');
+  await mkdir(d);
+  const g = (...a: string[]) => execFileSync('git', ['-C', d, ...a], { stdio: 'ignore' });
+  g('init');
+  await writeFile(path.join(d, 'index.html'), '<p>a</p>');
+  g('add', '.');
+  await writeFile(path.join(d, '.gitattributes'), '*.html filter=x');
+  g('config', 'filter.x.clean', 'echo EXECUTADO > PROVA.txt; cat');
+  await writeFile(path.join(d, 'index.html'), '<p>bb</p>');
+  const r = await post('revisar/pasta', { pasta: d });
+  assert.equal(r.status, 200);
+  assert.equal(r.corpo.git, true);
+  assert.ok(!(await readdir(d)).includes('PROVA.txt'));
+});
+
+test('adversarial: nome curto do Windows e atalho interno não abrem oculto', async (t) => {
+  const d = path.join(tmp, 'curto');
+  await mkdir(path.join(d, '.git'), { recursive: true });
+  await writeFile(path.join(d, '.env'), 'SEGREDO');
+  await writeFile(path.join(d, '.git', 'config'), '[core]');
+  for (const n of ['ENV~1', 'GIT~1/config']) await assert.rejects(caminhoSeguro(d, n));
+  try {
+    await symlink(path.join(d, '.git'), path.join(d, 'atalho'), 'junction');
+  } catch {
+    t.diagnostic('sem permissão para criar atalho');
+    return;
+  }
+  await assert.rejects(caminhoSeguro(d, 'atalho/config'));
+});
+
+test('adversarial: correções ao mesmo tempo, só uma vale por leitura e nada se perde', async () => {
+  const d = path.join(tmp, 'corrida');
+  await mkdir(d);
+  await writeFile(path.join(d, 'a.html'), '<img src="1.png"><img src="2.png"><img src="3.png"><img src="4.png">');
+  const r = (await post('revisar/pasta', { pasta: d })).corpo;
+  const ids = r.achados.filter((a: Achado) => a.regra === 'img-sem-alt').map((a: Achado) => a.id);
+  const rs = await Promise.all(
+    ids.map((id: string) => post('correcao/aplicar', { sessao: r.sessao, id, texto: 'foto', autorizo: true })),
+  );
+  const feitas = rs.filter((x) => x.status === 200).length;
+  assert.ok(
+    rs.every((x) => [200, 404, 409].includes(x.status)),
+    rs.map((x) => x.status).join(),
+  );
+  assert.equal((await readFile(path.join(d, 'a.html'), 'utf8')).split('alt="foto"').length - 1, feitas);
+});
+
+test('adversarial: arquivo estranho na pasta de projetos não derruba a lista', async () => {
+  const pasta = path.join(tmp, 'dados', 'projetos');
+  await mkdir(pasta, { recursive: true });
+  for (const n of ['aaaa', 'bbbb']) await writeFile(path.join(pasta, `${n}.json`), '{}');
+  assert.equal((await pedir('GET', '/api/projetos')).status, 200);
+});
+
+test('lixeira: dá para trazer o projeto de volta', async () => {
+  await pedir('PUT', '/api/projetos/p-volta', { ...projeto(), id: 'p-volta' });
+  await pedir('DELETE', '/api/projetos/p-volta');
+  assert.equal((await pedir('GET', '/api/projetos/p-volta')).status, 404);
+  assert.equal((await post('projetos/restaurar', { id: 'p-volta' })).status, 200);
+  assert.equal((await pedir('GET', '/api/projetos/p-volta')).corpo.nome, 'Padaria');
+  assert.equal((await post('projetos/restaurar', { id: 'p-volta' })).status, 404);
 });

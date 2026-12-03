@@ -1,14 +1,15 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import { analisarBrief } from '../../core/brief.ts';
 import { ajustar, combinar, compararDirecoes, descreverForma, PARTIDOS, proporDirecoes } from '../../core/direcoes.ts';
 import { acharPar, PARES } from '../../core/fontes.ts';
 import { medirPaleta, NOMES_COR } from '../../core/paleta.ts';
-import { escolherDirecao } from '../../core/projeto.ts';
+import { escolherDirecao, temOferta } from '../../core/projeto.ts';
 import { montarSite } from '../../core/site.ts';
 import type { Densidade, Direcao, EstrategiaCor, Forma, Motivo, Projeto } from '../../core/tipos.ts';
 import { api } from '../api.ts';
 import { Aviso, Escolha, Janela, Quadro, Regua, Rolavel } from '../comum.tsx';
 import { agora, type Estado, novoId } from '../estado.ts';
+import { anunciar } from '../foco.ts';
 
 function usePrevia(p: Projeto, d: Direcao): { src: string; erro: string } {
   const [src, setSrc] = useState('');
@@ -17,7 +18,7 @@ function usePrevia(p: Projeto, d: Direcao): { src: string; erro: string } {
   useEffect(() => {
     let vivo = true;
     const b = analisarBrief(p.brief).efetivo;
-    const site = montarSite(b, d, null, p.brief.oferta.trim().length > 0);
+    const site = montarSite(b, d, null, temOferta(p.brief));
     const t = setTimeout(() => {
       api.previa({ ...p, escolhida: d, site, versoes: [] }).then(
         (r) => {
@@ -40,7 +41,17 @@ function Amostra({ p, d, altura = 860 }: { p: Projeto; d: Direcao; altura?: numb
   const { src, erro } = usePrevia(p, d);
   if (erro) return <Aviso tipo="erro">A prévia falhou: {erro}</Aviso>;
   if (!src) return <div class="espera">Desenhando…</div>;
-  return <Quadro src={src} largura={1280} altura={altura} titulo={`Amostra de ${d.nome}`} miniatura />;
+  // Em tela estreita, uma página de 1280px ficaria ilegível: mostra a versão de celular.
+  const estreita = innerWidth < 620;
+  return (
+    <Quadro
+      src={src}
+      largura={estreita ? 375 : 1280}
+      altura={estreita ? 560 : altura}
+      titulo={`Amostra de ${d.nome}`}
+      miniatura
+    />
+  );
 }
 
 function Cores({ d }: { d: Direcao }) {
@@ -49,7 +60,7 @@ function Cores({ d }: { d: Direcao }) {
     ['Fundo', p.fundo],
     ['Texto', p.texto],
     ['Ação', p.acao],
-    ['Campo', p.campo],
+    ['Faixa de cor', p.campo],
     ['Superfície', p.superficie],
   ];
   return (
@@ -75,20 +86,36 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
   const a = todas.find((d) => d.id === comparar[0]);
   const c = todas.find((d) => d.id === comparar[1]);
 
-  const outras = () =>
+  // Mesmo briefing e mesma semente dão sempre as mesmas direções. Se mudou, o briefing mudou.
+  const atuais = useMemo(() => proporDirecoes(b, p.semente), [JSON.stringify(b), p.semente]);
+  const velhas = p.direcoes.length > 0 && JSON.stringify(atuais) !== JSON.stringify(p.direcoes);
+  const atualizar = () => {
+    e.mudar((x) => ({ ...x, direcoes: proporDirecoes(analisarBrief(x.brief).efetivo, x.semente) }));
+    setComparar([]);
+    anunciar('Direções atualizadas com o briefing novo.');
+  };
+
+  const outras = () => {
+    setComparar([]);
+    anunciar('Novas direções propostas. Desfazer traz as anteriores.');
+
     e.mudar((x) => {
       const semente = x.semente + 1;
       return { ...x, semente, direcoes: proporDirecoes(analisarBrief(x.brief).efetivo, semente) };
     });
+  };
   const usar = (d: Direcao) => {
-    e.mudar((x) => escolherDirecao(x, d, novoId(), agora()));
+    // Já em uso: só abre, sem refazer o que a pessoa ajustou.
+    if (p.escolhida?.id !== d.id) e.mudar((x) => escolherDirecao(x, d, novoId(), agora()));
     ir('prototipo');
   };
-  const guardar = (d: Direcao) =>
+  const guardar = (d: Direcao) => {
+    anunciar(p.salvas.some((s) => s.id === d.id) ? 'Direção tirada das guardadas.' : 'Direção guardada.');
     e.mudar((x) => ({
       ...x,
       salvas: x.salvas.some((s) => s.id === d.id) ? x.salvas.filter((s) => s.id !== d.id) : [...x.salvas, d],
     }));
+  };
   const marcar = (id: string) =>
     setComparar((l) => (l.includes(id) ? l.filter((x) => x !== id) : [...l, id].slice(-2)));
 
@@ -117,6 +144,17 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
             São caminhos diferentes para o mesmo briefing. A recomendada é a que mais combina com o que você escreveu. A
             escolha é sua.
           </p>
+          {velhas && (
+            <Aviso tipo="atencao">
+              O briefing mudou desde que estas direções foram propostas. As guardadas e o protótipo não mudam ao
+              atualizar.
+              <div class="acoes">
+                <button type="button" onClick={atualizar}>
+                  Atualizar direções
+                </button>
+              </div>
+            </Aviso>
+          )}
         </div>
         <div class="acoes">
           <button type="button" onClick={outras}>
@@ -156,7 +194,7 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
                   <dd>{par.nome}</dd>
                   <dt>Forma</dt>
                   <dd>{descreverForma(d.forma)}</dd>
-                  <dt>Perde</dt>
+                  <dt>Ponto fraco</dt>
                   <dd>{d.concessoes.join(' ')}</dd>
                 </dl>
                 <Cores d={d} />
@@ -200,9 +238,9 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
                     type="button"
                     aria-pressed={guardada}
                     onClick={() => guardar(d)}
-                    aria-label={`${guardada ? 'Guardada' : 'Guardar'}: ${d.nome}`}
+                    aria-label={`Guardar: ${d.nome}`}
                   >
-                    {guardada ? 'Guardada' : 'Guardar'}
+                    Guardar
                   </button>
                   <button
                     type="button"
@@ -262,6 +300,7 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
           pronto={(d) => {
             e.mudar((x) => ({ ...x, salvas: [...x.salvas.filter((s) => s.id !== d.id), d] }));
             setJanela(null);
+            anunciar('Combinação guardada. Ela está no fim da lista.');
           }}
         />
       )}
@@ -274,6 +313,7 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
             const nova = { ...d, id: `a-${novoId()}`, nome: `${d.nome} (ajustada)` };
             e.mudar((x) => ({ ...x, salvas: [...x.salvas, nova] }));
             setEditando(null);
+            anunciar('Direção ajustada guardada. Ela está no fim da lista.');
           }}
           b={b}
         />
@@ -310,7 +350,9 @@ function Combinar(p: { e: Estado; todas: Direcao[]; fechar: () => void; pronto: 
             Guardar combinação
           </button>
         </div>
-        <Amostra p={p.e.projeto} d={nova} />
+        <div class="previa-janela">
+          <Amostra p={p.e.projeto} d={nova} />
+        </div>
       </div>
     </Janela>
   );
@@ -405,7 +447,9 @@ export function Ajustar(p: {
             {p.rotulo ?? 'Guardar como nova'}
           </button>
         </div>
-        <Amostra p={p.p} d={d} altura={1200} />
+        <div class="previa-janela">
+          <Amostra p={p.p} d={d} altura={1200} />
+        </div>
       </div>
     </Janela>
   );

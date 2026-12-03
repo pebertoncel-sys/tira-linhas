@@ -281,6 +281,7 @@ button[aria-pressed="true"]:hover:not(:disabled) {
   margin: var(--e3) 0 0;
   padding: var(--e2) 0;
   border-top: 1px solid var(--guia);
+  box-shadow: 0 -18px 18px var(--folha);
 }
 .campo {
   display: grid;
@@ -490,15 +491,15 @@ dd {
   font-weight: 800;
   line-height: 1;
 }
+.tracos path {
+  stroke-linecap: round;
+}
 .tracos {
   width: 100%;
   stroke: var(--tinta);
 }
 .tracos .azul {
   stroke: var(--guia);
-}
-.tracos .vermelho {
-  stroke: var(--lapis);
 }
 .projetos {
   list-style: none;
@@ -783,7 +784,12 @@ dialog::backdrop {
     grid-template-columns: minmax(230px, 320px) minmax(0, 1fr);
   }
   .abertura {
-    grid-template-columns: 2fr 3fr;
+    grid-template-columns: 3fr 2fr;
+    min-height: min(58vh, 520px);
+  }
+  .abertura .tracos {
+    order: 2;
+    width: calc(100% + clamp(14px, 3vw, 40px));
   }
 }
 @media (max-width: 819px) {
@@ -801,11 +807,97 @@ dialog::backdrop {
   }
 }
 @media (max-width: 480px) {
+  .painel-edicao .abas {
+    flex-wrap: nowrap;
+  }
+  .painel-edicao .abas button {
+    flex: 1 1 auto;
+    padding-inline: 6px;
+    font-stretch: 80%;
+  }
+  .folha input,
+  .folha textarea,
+  .folha select {
+    scroll-margin-bottom: 96px;
+  }
   .etapas button {
     font-size: 0.92rem;
     font-stretch: 68%;
   }
   .etapas .atual button {
     font-stretch: 72%;
+  }
+}
+
+/* Resultado da última ação */
+#anuncio {
+  position: fixed;
+  left: 16px;
+  bottom: 16px;
+  z-index: 20;
+  max-width: min(420px, calc(100vw - 32px));
+  margin: 0;
+  background: var(--tinta);
+  color: #fff;
+  padding: 12px 16px;
+  pointer-events: none;
+}
+#anuncio:empty {
+  padding: 0;
+}
+html {
+  scroll-padding-bottom: 96px;
+}
+.erro-campo {
+  color: var(--lapis);
+}
+[aria-invalid] {
+  border-color: var(--lapis);
+  border-width: 2px;
+}
+.em-linha input[type="color"] {
+  width: 64px;
+  min-height: 44px;
+  padding: 4px;
+}
+.mesa > .mesa-topo,
+.mesa > .alternar {
+  grid-column: 1 / -1;
+}
+@media (min-width: 1000px) {
+  .mesa > .alternar {
+    display: none;
+  }
+}
+@media (max-width: 999px) {
+  .mesa.ver-previa .painel-edicao,
+  .mesa.ver-edicao .palco {
+    display: none;
+  }
+  .previa-janela {
+    order: -1;
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    max-height: 38vh;
+    overflow: hidden;
+  }
+}
+@media (max-height: 500px) {
+  .acoes.fixas {
+    position: static;
+  }
+}
+@media (forced-colors: active) {
+  button[aria-pressed="true"] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+  .cor {
+    forced-color-adjust: none;
+  }
+  .etapas li::after {
+    background: CanvasText;
   }
 }

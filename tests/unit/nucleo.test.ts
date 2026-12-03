@@ -300,3 +300,71 @@ test('entrega: documento cita limites, premissas e exemplos', () => {
 test('fontes: todo par tem identificador único', () => {
   assert.equal(new Set(PARES.map((p) => p.id)).size, PARES.length);
 });
+
+/* Casos achados pela revisão adversarial */
+test('versões: no limite saem só as automáticas, e a guardada pela pessoa fica', () => {
+  let p = criarVersao(pronto(), 'Aprovada', 'ap', 'x');
+  for (let i = 0; i < 40; i++) p = criarVersao(p, `auto ${i}`, `a${i}`, 'x', true);
+  assert.equal(p.versoes.length, 30);
+  assert.ok(p.versoes.some((v) => v.nome === 'Aprovada'));
+});
+
+test('reescolher a direção em uso não desfaz ajustes', () => {
+  const p = pronto();
+  const q = { ...p, site: moverSecao(p.site!, p.site!.secoes[1]!.id, 1) };
+  assert.equal(escolherDirecao(q, q.escolhida!, 'v', 'x'), q);
+});
+
+test('importar: recusa paleta incompleta e tipos errados', () => {
+  const ruim = (f: (p: any) => void) => {
+    const p = structuredClone(pronto());
+    f(p);
+    return conferirProjeto(p).ok;
+  };
+  assert.equal(
+    ruim(() => undefined),
+    true,
+  );
+  assert.equal(
+    ruim((p) => {
+      p.escolhida.paleta = { estrategia: 'papel', esquema: 'light' };
+    }),
+    false,
+  );
+  assert.equal(
+    ruim((p) => {
+      p.site.secoes[1].itens = [{ titulo: 'a', texto: '', preco: 12 }];
+    }),
+    false,
+  );
+  assert.equal(
+    ruim((p) => {
+      p.escolhida.justificativa = [1];
+    }),
+    false,
+  );
+  assert.equal(
+    ruim((p) => {
+      p.escolhida.paleta.fundo = ['#ffffff'];
+    }),
+    false,
+  );
+});
+
+test('oferta trocada por conter afirmação sem base sai marcada como exemplo', () => {
+  const p = pronto({ ...padaria(), oferta: 'O melhor pão do Brasil' });
+  assert.equal(p.site!.secoes.find((s) => s.tipo === 'hero')!.exemplo, true);
+});
+
+test('página única: nenhum link aponta para seção oculta', () => {
+  const b = padaria();
+  b.restricoes.paginaUnica = true;
+  const p = pronto(b);
+  for (const tipo of ['acao', 'ofertas'] as const)
+    for (const hero of ['vitrine', 'indice', 'mapa', 'coluna']) {
+      let s = mudarSecao(p.site!, tipo, { oculta: true });
+      s = mudarSecao(s, 'hero', { variante: hero });
+      const h = gerarArquivos(analisarBrief(b).efetivo, p.escolhida!, s)['index.html']!;
+      for (const [, id] of h.matchAll(/href="#([^"]+)"/g)) assert.ok(h.includes(`id="${id}"`), `${tipo} ${hero} ${id}`);
+    }
+});

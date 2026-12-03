@@ -147,3 +147,50 @@ test('relatório declara limites', () => {
   const t = relatorioMarkdown([], 'x', ['JSX não lido'], 'hoje');
   assert.ok(t.includes('não prova que o site é acessível') && t.includes('JSX não lido'));
 });
+
+/* Casos achados pela revisão adversarial */
+const css = (t: string) => revisarArquivos([arq('a.css', t)], new Set(['a.css']));
+const foco = (t: string) => css(t).find((x) => x.regra === 'foco-apagado');
+
+test('adversarial: correção não estraga tag nem seletor', () => {
+  assert.equal(rever('<image src=a.png>').find((a) => a.regra === 'img-sem-alt')?.correcao, undefined);
+  for (const t of [':is(a, button):focus{outline:none}', '.f:focus-within{outline:none}', 'a:has(b):focus{outline:0}'])
+    assert.equal(foco(t)?.correcao, undefined, t);
+  assert.equal(foco('a:not(:focus-visible){outline:none}'), undefined);
+  const t = 'a[title="x,y"]:focus{outline:none}';
+  assert.ok(aplicarTrocas(t, foco(t)!.correcao!).includes('a[title="x,y"]:focus-visible {'));
+  const h = '<button aria-label=""></button>';
+  const c = rever(h).find((a) => a.regra === 'controle-sem-nome')!.correcao!;
+  assert.equal(aplicarTrocas(h, c, 'Abrir'), '<button aria-label="Abrir"></button>');
+});
+
+test('adversarial: foco apagado de outras formas é visto', () => {
+  for (const t of [
+    'button:focus{outline:none;border:none;background:none}',
+    'a:focus{outline-width:0}',
+    'a:focus{outline-style:none}',
+  ])
+    assert.ok(foco(t), t);
+});
+
+test('adversarial: BOM, media, base e nomes codificados não dão falso aviso', () => {
+  const pg = `\uFEFF<!doctype html><html lang="pt"><head><meta charset="utf-8"><title>Oi</title></head><body><img src="a.png"></body></html>`;
+  assert.ok(!regras(pg).includes('titulo-ausente'));
+  const img = rever(pg).find((a) => a.regra === 'img-sem-alt')!.correcao!;
+  assert.equal(aplicarTrocas(pg, img, 'X'), pg.replace('<img', '<img alt="X"'));
+  for (const t of [
+    '@media (900px <= width){.x{width:800px}}',
+    '@media print{.x{width:800px}}',
+    '@media (min-width:900px){@supports (display:grid){.x{width:800px}}}',
+  ])
+    assert.ok(!css(t).some((a) => a.regra === 'largura-fixa'), t);
+  assert.ok(!regras('<b id=x><p>oi</b> tudo</p>').includes('id-repetido'));
+  assert.ok(!regras('<base href="/x/"><a href="nada.html">Nada</a>').includes('destino-ausente'));
+  const l = revisarArquivos([arq('a.html', '<a href="a%23b.html">B</a>')], new Set(['a.html', 'a#b.html']));
+  assert.ok(!l.some((a) => a.regra === 'destino-ausente'));
+});
+
+test('adversarial: página em outro conjunto de letras não recebe texto novo', () => {
+  const a = rever('<meta charset="iso-8859-1"><img src="a.png">').find((x) => x.regra === 'img-sem-alt')!;
+  assert.equal(a.correcao, undefined);
+});

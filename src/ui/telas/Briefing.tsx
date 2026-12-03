@@ -12,6 +12,8 @@ const TONS: [keyof Tom, string, string, string][] = [
   ['classico_atual', 'Época', 'clássico', 'atual'],
 ];
 
+const COR = /^#[0-9a-f]{6}$/i;
+
 const textoTom = (v: number, a: string, b: string) =>
   v === 0 ? `entre ${a} e ${b}` : `${Math.abs(v) === 2 ? 'bem ' : 'um pouco '}${v < 0 ? a : b}`;
 
@@ -41,7 +43,7 @@ export function Briefing({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) 
     <div class="duas-colunas">
       <div class="folha">
         <h1>O que este site precisa fazer?</h1>
-        <p class="guia">Preencha o que souber. O resto vira premissa, que você pode trocar depois.</p>
+        <p class="guia">Preencha o que souber. O resto vira suposição, que você pode trocar depois.</p>
         <Campo rotulo="Nome" valor={b.nome} mudar={(v) => set({ nome: v })} dica="Ex.: Padaria Aurora" />
         <Campo
           rotulo="O que a pessoa encontra aqui"
@@ -114,7 +116,20 @@ export function Briefing({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) 
             valor={b.corMarca}
             mudar={(v) => set({ corMarca: v.trim() })}
             dica="#1F6F5C"
+            erro={
+              b.corMarca && !COR.test(b.corMarca)
+                ? 'Escreva # e mais seis letras ou números, como #1F6F5C. Até lá, esta cor não é usada.'
+                : undefined
+            }
           />
+          <label class="em-linha">
+            Ou escolha a cor
+            <input
+              type="color"
+              value={COR.test(b.corMarca) ? b.corMarca : '#1f6f5c'}
+              onChange={(x) => set({ corMarca: x.currentTarget.value })}
+            />
+          </label>
           <Campo rotulo="Notas sobre a marca" valor={b.notasMarca} mudar={(v) => set({ notasMarca: v })} linhas={2} />
           <fieldset>
             <legend>Referências</legend>
@@ -208,8 +223,8 @@ export function Briefing({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) 
         )}
         {a.premissas.length > 0 && (
           <>
-            <h3>Premissas usadas</h3>
-            <p class="ajuda">Preencha o campo para trocar a premissa.</p>
+            <h3>O que supusemos</h3>
+            <p class="ajuda">Preencha o campo para trocar a suposição.</p>
             <dl class="premissas">
               {a.premissas.map((p) => (
                 <div key={p.campo}>

@@ -1,4 +1,5 @@
-import { mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { conferirProjeto } from '../src/core/projeto.ts';
 import type { Projeto } from '../src/core/tipos.ts';
@@ -14,10 +15,18 @@ function arquivo(id: string): string {
 /** Grava em arquivo temporário e troca de uma vez, para nunca deixar metade. */
 export async function gravarInteiro(destino: string, conteudo: string | Buffer): Promise<void> {
   await mkdir(path.dirname(destino), { recursive: true });
-  const tmp = `${destino}.${process.pid}.${Date.now()}.tmp`;
+  const tmp = `${destino}.${randomUUID()}.tmp`;
   try {
     await writeFile(tmp, conteudo);
-    await rename(tmp, destino);
+    // No Windows, outro programa lendo o arquivo bloqueia a troca por instantes.
+    for (let n = 1; ; n++)
+      try {
+        await rename(tmp, destino);
+        break;
+      } catch (e) {
+        if (n >= 6 || !['EPERM', 'EBUSY', 'EACCES'].includes((e as NodeJS.ErrnoException).code ?? '')) throw e;
+        await new Promise((ok) => setTimeout(ok, 30 * n));
+      }
   } catch (e) {
     await rm(tmp, { force: true });
     throw e;
@@ -31,7 +40,8 @@ export async function listarProjetos(): Promise<{ id: string; nome: string; atua
     const id = n.replace(/\.json$/, '');
     try {
       const p = JSON.parse(await readFile(path.join(PASTA, n), 'utf8')) as Projeto;
-      out.push({ id, nome: p.nome, atualizadoEm: p.atualizadoEm });
+      if (typeof p.nome !== 'string') throw new Error('sem nome');
+      out.push({ id, nome: p.nome, atualizadoEm: String(p.atualizadoEm ?? '') });
     } catch {
       out.push({ id, nome: 'Arquivo danificado', atualizadoEm: '' });
     }
@@ -95,4 +105,18 @@ export async function moverParaLixeira(id: string): Promise<void> {
     if (e.code === 'ENOENT') throw new ErroUsuario('Projeto não encontrado.', 404);
     throw e;
   });
+}
+
+/** Traz de volta a cópia mais nova. Nunca passa por cima de um projeto que já existe. */
+export async function tirarDaLixeira(id: string): Promise<void> {
+  const destino = arquivo(id);
+  const lixeira = path.join(DADOS, 'lixeira');
+  const nomes = await readdir(lixeira).catch(() => [] as string[]);
+  const ultimo = nomes
+    .filter((n) => n.startsWith(`${id}-`) && /^\d+\.json$/.test(n.slice(id.length + 1)))
+    .sort()
+    .at(-1);
+  if (!ultimo) throw new ErroUsuario('Este projeto não está na lixeira.', 404);
+  if (await stat(destino).catch(() => null)) throw new ErroUsuario('Já existe um projeto com este identificador.', 409);
+  await rename(path.join(lixeira, ultimo), destino);
 }

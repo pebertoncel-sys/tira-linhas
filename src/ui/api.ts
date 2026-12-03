@@ -38,7 +38,7 @@ export interface ResultadoRevisao {
   paginas: string[];
   achados: Achado[];
   limites: string[];
-  alterados: string[];
+  git: boolean;
 }
 export interface AberturaRevisao extends ResultadoRevisao {
   sessao: string | null;
@@ -57,13 +57,14 @@ export const api = {
   ler: (id: string) => json<Projeto>('GET', `projetos/${id}`),
   gravar: (p: Projeto) => json<Projeto>('PUT', `projetos/${p.id}`, p),
   lixeira: (id: string) => json<{ ok: true }>('DELETE', `projetos/${id}`),
+  tirarDaLixeira: (id: string) => json<{ ok: true }>('POST', 'projetos/restaurar', { id }),
   previa: (projeto: Projeto) => json<{ base: string; paginas: string[] }>('POST', 'previa', { projeto }),
   exportar: async (projeto: Projeto) => (await pedir('POST', 'exportar', { projeto })).blob(),
   revisarPasta: (pasta: string) => json<AberturaRevisao>('POST', 'revisar/pasta', { pasta }),
   revisarHtml: (html: string) => json<AberturaRevisao>('POST', 'revisar/html', { html }),
   revisarDeNovo: (sessao: string) => json<ResultadoRevisao>('POST', 'revisar/de-novo', { sessao }),
   verCorrecao: (sessao: string, id: string, texto: string) =>
-    json<{ dif: LinhaDif[]; alterado: boolean }>('POST', 'correcao/ver', { sessao, id, texto }),
+    json<{ dif: LinhaDif[] }>('POST', 'correcao/ver', { sessao, id, texto }),
   aplicar: (sessao: string, id: string, texto: string) =>
     json<{ feita: Feita; revisao: ResultadoRevisao }>('POST', 'correcao/aplicar', {
       sessao,

@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { analisarBrief } from '../../core/brief.ts';
-import { criarVersao, restaurarVersao } from '../../core/projeto.ts';
+import { criarVersao, MAX_VERSOES, restaurarVersao } from '../../core/projeto.ts';
 import { compararVersoes, moverSecao, mudarSecao, NOMES_SECAO, VARIANTES } from '../../core/site.ts';
 import { sugerir } from '../../core/sugestoes.ts';
-import type { ItemSecao, Projeto, Secao, Versao } from '../../core/tipos.ts';
+import type { ItemSecao, Projeto, Secao, Site, Versao } from '../../core/tipos.ts';
 import { api, ORIGEM_PREVIA } from '../api.ts';
 import { Aviso, Campo, Escolha, Janela, Marcar, Quadro, Rolavel } from '../comum.tsx';
 import { agora, type Estado, novoId } from '../estado.ts';
+import { anunciar } from '../foco.ts';
 import { Ajustar } from './Direcoes.tsx';
 
 const LARGURAS: [number, string, number][] = [
@@ -14,6 +15,17 @@ const LARGURAS: [number, string, number][] = [
   [768, 'Tablet', 900],
   [1280, 'Computador', 860],
 ];
+const NOMES_PAGINA: Record<string, string> = {
+  'index.html': 'Página inicial',
+  'ofertas.html': 'Ofertas',
+  'sobre.html': 'Sobre',
+  'contato.html': 'Contato',
+};
+const nomePagina = (arq: string, s: Site) => {
+  const n = /^oferta-(\d+)\.html$/.exec(arq)?.[1];
+  const itens = s.secoes.find((x) => x.tipo === 'ofertas')?.itens;
+  return n ? `Oferta: ${itens?.[Number(n) - 1]?.titulo ?? n}` : (NOMES_PAGINA[arq] ?? arq);
+};
 const PRIORIDADE = { imprescindivel: 'Imprescindível', recomendada: 'Recomendada', opcional: 'Opcional' };
 
 function usePrevia(p: Projeto) {
@@ -46,7 +58,8 @@ function usePrevia(p: Projeto) {
 export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) {
   const p = e.projeto;
   const { r, erro, tentar } = usePrevia(p);
-  const [largura, setLargura] = useState(1280);
+  const [largura, setLargura] = useState(innerWidth < 620 ? 375 : 1280);
+  const [vista, setVista] = useState<'previa' | 'edicao'>('previa');
   const [pagina, setPagina] = useState('index.html');
   const [destino, setDestino] = useState('index.html');
   const [aba, setAba] = useState<'secoes' | 'sugestoes' | 'versoes'>('secoes');
@@ -87,10 +100,21 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
   ];
 
   return (
-    <div class="mesa">
-      <div class="painel-edicao">
+    <div class={`mesa ver-${vista}`}>
+      <div class="mesa-topo">
         <h1>Protótipo</h1>
         <p class="ajuda">Direção: {direcao.nome}</p>
+      </div>
+      <fieldset class="abas alternar">
+        <legend class="so-leitor">O que mostrar</legend>
+        <button type="button" aria-pressed={vista === 'previa'} onClick={() => setVista('previa')}>
+          Ver prévia
+        </button>
+        <button type="button" aria-pressed={vista === 'edicao'} onClick={() => setVista('edicao')}>
+          Editar
+        </button>
+      </fieldset>
+      <div class="painel-edicao">
         <div class="acoes">
           <button type="button" onClick={() => setAjustando(true)}>
             Ajustar visual
@@ -116,7 +140,10 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
                 mudar={(m, g) =>
                   e.mudar((x) => (x.site ? { ...x, site: mudarSecao(x.site, s.id, m) } : x), g ? `${s.id}-${g}` : '')
                 }
-                mover={(n) => e.mudar((x) => (x.site ? { ...x, site: moverSecao(x.site, s.id, n) } : x))}
+                mover={(n) => {
+                  e.mudar((x) => (x.site ? { ...x, site: moverSecao(x.site, s.id, n) } : x));
+                  anunciar(`${NOMES_SECAO[s.tipo]} ${n < 0 ? 'subiu' : 'desceu'}.`);
+                }}
               />
             ))}
           </ol>
@@ -136,12 +163,13 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
                     <button
                       type="button"
                       aria-label={`Aplicar: ${s.titulo}`}
-                      onClick={() =>
+                      onClick={() => {
                         e.mudar((x) => {
                           const n = aplicar();
                           return { ...x, site: n.site, escolhida: n.direcao };
-                        })
-                      }
+                        });
+                        anunciar(`Aplicada: ${s.titulo}. Desfazer está disponível.`);
+                      }}
                     >
                       Aplicar
                     </button>
@@ -180,7 +208,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
             >
               {(r?.paginas ?? ['index.html']).map((x) => (
                 <option key={x} value={x} selected={x === pagina}>
-                  {x}
+                  {nomePagina(x, site)}
                 </option>
               ))}
             </select>
@@ -217,8 +245,9 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
           rotulo="Aplicar ao protótipo"
           fechar={() => setAjustando(false)}
           pronto={(d) => {
-            e.mudar((x) => ({ ...criarVersao(x, 'Antes do ajuste visual', novoId(), agora()), escolhida: d }));
+            e.mudar((x) => ({ ...criarVersao(x, 'Antes do ajuste visual', novoId(), agora(), true), escolhida: d }));
             setAjustando(false);
+            anunciar('Visual ajustado. O anterior está em Versões.');
           }}
         />
       )}
@@ -288,7 +317,10 @@ function EditorSecao(p: {
                 type="button"
                 class="leve"
                 aria-label={`Remover item ${k + 1} de ${nome}`}
-                onClick={() => p.mudar({ itens: s.itens.filter((_, n) => n !== k) })}
+                onClick={() => {
+                  p.mudar({ itens: s.itens.filter((_, n) => n !== k) });
+                  anunciar('Item removido. Desfazer está disponível.');
+                }}
               >
                 Remover item
               </button>
@@ -344,13 +376,18 @@ function Versoes({ e }: { e: Estado }) {
       <button
         type="button"
         onClick={() => {
+          if (p.versoes.length >= MAX_VERSOES && !p.versoes.some((v) => v.automatica)) {
+            anunciar('Limite de 30 versões. Baixe o projeto em Entrega e comece outro.');
+            return;
+          }
           e.mudar((x) => criarVersao(x, nome.trim() || `Versão ${x.versoes.length + 1}`, novoId(), agora()));
           setNome('');
+          anunciar('Versão guardada.');
         }}
       >
         Guardar versão
       </button>
-      <p class="ajuda">Até 30 versões. Voltar a uma versão guarda a atual antes.</p>
+      <p class="ajuda">Até 30 versões. No limite, saem só as automáticas. Voltar a uma versão guarda a atual antes.</p>
       <ul class="lista-limpa">
         {[...p.versoes].reverse().map((v) => (
           <li key={v.id} class="sugestao">
@@ -365,7 +402,10 @@ function Versoes({ e }: { e: Estado }) {
               <button
                 type="button"
                 aria-label={`Voltar para ${v.nome}`}
-                onClick={() => e.mudar((x) => restaurarVersao(x, v.id, novoId(), agora()))}
+                onClick={() => {
+                  e.mudar((x) => restaurarVersao(x, v.id, novoId(), agora()));
+                  anunciar(`Voltou para ${v.nome}. O estado anterior está em Versões.`);
+                }}
               >
                 Voltar para esta
               </button>
