@@ -16,7 +16,7 @@ import {
   restaurarVersao,
 } from '../../src/core/projeto.ts';
 import { SETORES } from '../../src/core/setores.ts';
-import { compararVersoes, montarSite, moverSecao, mudarSecao } from '../../src/core/site.ts';
+import { compararVersoes, destravarSecao, montarSite, moverSecao, mudarSecao } from '../../src/core/site.ts';
 import { sugerir } from '../../src/core/sugestoes.ts';
 import type { Brief, EstrategiaCor, Objetivo, Projeto, Setor } from '../../src/core/tipos.ts';
 
@@ -367,4 +367,51 @@ test('página única: nenhum link aponta para seção oculta', () => {
       const h = gerarArquivos(analisarBrief(b).efetivo, p.escolhida!, s)['index.html']!;
       for (const [, id] of h.matchAll(/href="#([^"]+)"/g)) assert.ok(h.includes(`id="${id}"`), `${tipo} ${hero} ${id}`);
     }
+});
+
+const travado = () => {
+  let p = mudarBrief(novoProjeto('abcd', 'x'), padaria());
+  p = escolherDirecao(p, proporDirecoes(analisarBrief(p.brief).efetivo, 0)[0]!, 'v', 'x');
+  return { ...p, site: mudarSecao(p.site!, 'sobre', { travada: true }) } as Projeto;
+};
+const sobreDe = (p: Projeto) => p.site!.secoes.find((x) => x.tipo === 'sobre')!;
+const digitar = (p: Projeto, nome: string) =>
+  [...nome].reduce((x, _, i) => mudarBrief(x, { ...x.brief, nome: nome.slice(0, i + 1) }), p);
+const destravar = (p: Projeto) =>
+  ({ ...p, site: destravarSecao(p.site!, 'sobre', analisarBrief(p.brief).efetivo, true) }) as Projeto;
+
+test('destravar: texto automático passa a usar o nome novo da marca', () => {
+  let p = digitar(travado(), 'Forno Novo');
+  assert.equal(sobreDe(p).titulo, 'Sobre Padaria Aurora', 'travada não muda');
+  assert.equal(sobreDe(p).desatualizada, true);
+  const volta = conferirProjeto(JSON.parse(JSON.stringify(p)));
+  assert.ok(volta.ok);
+  p = destravar(volta.projeto);
+  assert.equal(sobreDe(p).titulo, 'Sobre Forno Novo');
+  assert.equal(sobreDe(p).desatualizada, undefined);
+  assert.equal(sobreDe(digitar(p, 'Terceiro')).titulo, 'Sobre Terceiro', 'volta a acompanhar o briefing');
+  assert.ok(!JSON.stringify(p.site).includes('Aurora'));
+});
+
+test('destravar: texto escrito pela pessoa nunca é trocado', () => {
+  let p = travado();
+  p = digitar({ ...p, site: mudarSecao(p.site!, 'sobre', { titulo: 'Nossa história' }) }, 'Forno Novo');
+  assert.equal(sobreDe(destravar(p)).titulo, 'Nossa história');
+  // Editado depois da mudança do briefing: também é da pessoa.
+  p = digitar(travado(), 'Forno Novo');
+  p = { ...p, site: mudarSecao(p.site!, 'sobre', { texto: 'Desde a nossa avó.' }) };
+  assert.equal(sobreDe(destravar(p)).texto, 'Desde a nossa avó.');
+  // Mudar só o formato não conta como editar.
+  p = digitar(travado(), 'Forno Novo');
+  p = { ...p, site: mudarSecao(p.site!, 'sobre', { variante: 'frase' }) };
+  assert.equal(sobreDe(destravar(p)).titulo, 'Sobre Forno Novo');
+  assert.equal(sobreDe(destravar(p)).variante, 'frase');
+});
+
+test('destravar: briefing que não afeta a seção não marca nada; arquivo ruim é recusado', () => {
+  const p = travado();
+  assert.equal(sobreDe(mudarBrief(p, { ...p.brief, publico: 'Outros' })).desatualizada, undefined);
+  const ruim = JSON.parse(JSON.stringify(p));
+  ruim.site.secoes[0].desatualizada = 'sim';
+  assert.equal(conferirProjeto(ruim).ok, false);
 });

@@ -126,6 +126,7 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
         typeof c.titulo === 'string' &&
         typeof c.texto === 'string' &&
         Array.isArray(c.itens) &&
+        (c.desatualizada === undefined || c.desatualizada === true) &&
         Object.hasOwn(VARIANTES, String(c.tipo)) &&
         /^[a-z0-9-]+$/.test(String(c.id)) &&
         Object.hasOwn(VARIANTES[c.tipo as keyof typeof VARIANTES], String(c.variante)) &&

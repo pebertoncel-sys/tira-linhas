@@ -23,6 +23,21 @@ Nota 4 não é possível agora: nenhuma pessoa testou.
 
 Esta nota é minha, sobre o meu próprio trabalho. Serve para comparar versões, não para provar qualidade.
 
+## Como medir “direções diferentes”
+
+Cor sozinha não conta. Duas composições, com a mesma cor, letra, forma, desenho e espaço, precisam diferir em cada página:
+
+| Aspecto    | Como é checado                                                      | Feito por              |
+| ---------- | ------------------------------------------------------------------- | ---------------------- |
+| Composição | Título, imagem, formulário, ação ou itens andam ou mudam de tamanho | Teste automático       |
+| Estrutura  | Peça que só existe em uma, como o formulário do Balcão              | Teste automático       |
+| Hierarquia | Tamanho do título muda 15% ou mais                                  | Teste automático       |
+| Tipografia | Classe de letra não se repete nas quatro direções                   | Teste de núcleo        |
+| Densidade  | Espaço é próprio de cada composição; as quatro podem repetir        | Sem garantia           |
+| Percepção  | Pessoa reconhece ou distingue sem ver a cor                         | Roteiro; não executado |
+
+Passa na medida quem tem dois sinais ou mais em 320, 375, 768 e 1280px. Sinal: andar para o lado 5% da tela (ao menos 24px), descer 64px, mudar 15% de largura, 30% de altura ou 15% no tamanho do título. Os limites são escolha nossa. Em 2026-12-04, com esta medida, a maioria dos pares das páginas internas não tinha nenhum sinal em 320 e 375px; depois, 0 pares abaixo de dois sinais nas quatro larguras. Antes: 24 de 84 pares de páginas internas iguais, sem nenhum sinal diferente. Depois: 0 de 84. A nota continua 2: geometria diferente não prova diferença percebida.
+
 ## Reprovação automática
 
 Qualquer um destes reprova a versão: perda de trabalho, gravação sem autorização, envio de dado para fora, falha “imprescindível” confirmada no site gerado, ou afirmação sem teste.

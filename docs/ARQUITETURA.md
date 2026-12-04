@@ -20,7 +20,8 @@
 ## Interfaces
 
 - `Projeto` (`src/core/tipos.ts`): arquivo salvo, com `esquema: 1`. Mudou o formato? Suba o número e converta em `conferirProjeto`.
-- `Direcao`: tudo o que define um visual. Composição nova: registre em `PARTIDOS` (`direcoes.ts`), `RECEITAS` e `VARIANTES` (`site.ts`), `hero` (`paginas.ts`) e CSS (`estilos.ts`).
+- `Direcao`: tudo o que define um visual. Composição nova: registre em `PARTIDOS` (`direcoes.ts`), `RECEITAS` e `VARIANTES` (`site.ts`), `hero` (`paginas.ts`) e CSS (`estilos.ts`), inclusive o das páginas internas (`.interna`). `tests/e2e/distincao.test.ts` reprova a composição que sair igual a outra.
+- `Secao.desatualizada`: opcional, por isso `esquema` continua 1. Marca texto automático que ficou para trás enquanto a seção estava travada. `destravarSecao` atualiza; texto editado pela pessoa perde a marca.
 - `Achado` e `Correcao`: regra de revisão nova entra em `estatico.ts` com `add({...})`. Correção é uma lista de trechos com posição e texto esperado.
 - API: `server/app.ts`, sempre com o cabeçalho `x-tira-linhas`.
 - Salvar em outro lugar (por exemplo, um banco): troque `server/projetos.ts`. Está desligado de propósito. Exige pedido e autorização.

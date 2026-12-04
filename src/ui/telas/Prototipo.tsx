@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { analisarBrief } from '../../core/brief.ts';
-import { criarVersao, MAX_VERSOES, restaurarVersao } from '../../core/projeto.ts';
-import { compararVersoes, moverSecao, mudarSecao, NOMES_SECAO, VARIANTES } from '../../core/site.ts';
+import { criarVersao, MAX_VERSOES, restaurarVersao, temOferta } from '../../core/projeto.ts';
+import { compararVersoes, destravarSecao, moverSecao, mudarSecao, NOMES_SECAO, VARIANTES } from '../../core/site.ts';
 import { sugerir } from '../../core/sugestoes.ts';
 import type { ItemSecao, Projeto, Secao, Site, Versao } from '../../core/tipos.ts';
 import { api, ORIGEM_PREVIA } from '../api.ts';
@@ -140,6 +140,20 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
                 mudar={(m, g) =>
                   e.mudar((x) => (x.site ? { ...x, site: mudarSecao(x.site, s.id, m) } : x), g ? `${s.id}-${g}` : '')
                 }
+                destravar={() => {
+                  e.mudar((x) =>
+                    x.site
+                      ? {
+                          ...x,
+                          site: destravarSecao(x.site, s.id, analisarBrief(x.brief).efetivo, temOferta(x.brief)),
+                        }
+                      : x,
+                  );
+                  if (s.desatualizada)
+                    anunciar(
+                      `${NOMES_SECAO[s.tipo]} destravada. Texto atualizado pelo briefing. Desfazer está disponível.`,
+                    );
+                }}
                 mover={(n) => {
                   e.mudar((x) => (x.site ? { ...x, site: moverSecao(x.site, s.id, n) } : x));
                   anunciar(`${NOMES_SECAO[s.tipo]} ${n < 0 ? 'subiu' : 'desceu'}.`);
@@ -261,6 +275,7 @@ function EditorSecao(p: {
   ultima: boolean;
   listaNoTopo: boolean;
   mudar: (m: Partial<Secao>, grupo?: string) => void;
+  destravar: () => void;
   mover: (n: -1 | 1) => void;
 }) {
   const { s } = p;
@@ -276,6 +291,7 @@ function EditorSecao(p: {
           <span class="ajuda">
             {VARIANTES[s.tipo][s.variante]}
             {s.travada && ', travada'}
+            {s.desatualizada && ', com texto do briefing antigo'}
             {s.oculta && ', oculta'}
             {s.exemplo && ', com texto de exemplo'}
           </span>
@@ -339,8 +355,14 @@ function EditorSecao(p: {
         <Marcar
           rotulo="Travar: não muda ao trocar de direção"
           valor={s.travada}
-          mudar={(v) => p.mudar({ travada: v })}
+          mudar={(v) => (v ? p.mudar({ travada: true }) : p.destravar())}
         />
+        {s.desatualizada && (
+          <p class="ajuda">
+            O briefing mudou depois que você travou. Ao destravar, o texto será atualizado. Para manter este texto,
+            deixe travada ou edite antes.
+          </p>
+        )}
         {s.tipo !== 'hero' && (
           <Marcar rotulo="Ocultar da página inicial" valor={s.oculta} mudar={(v) => p.mudar({ oculta: v })} />
         )}

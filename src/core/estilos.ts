@@ -155,11 +155,72 @@ textarea { min-height: 120px; resize: vertical; }
 .migalha { font-size: var(--tam-0); margin-bottom: var(--esp-4); }
 .detalhe { display: grid; gap: var(--esp-5); }
 .detalhe .img { aspect-ratio: 4 / 3; border-radius: var(--raio-grande); overflow: hidden; }
+/* Páginas internas: cada composição repete nelas a ideia da abertura */
+.interna :is(.detalhe, .contato) > * { min-width: 0; }
+.contato { display: grid; gap: var(--esp-5); }
+.detalhe + .migalha { margin: var(--esp-4) 0 0; }
+.interna :is(.cartao, .mosaico, .zig, .colunas) h2 { font-size: var(--tam-2); text-transform: none; }
+.interna .zig h2 { font-size: var(--tam-3); }
+.interna .campo { margin-bottom: var(--esp-4); }
+.interna form .campo { margin-bottom: 0; }
+.p-cartaz .interna h1 { font-size: clamp(var(--tam-3), 1rem + 5vw, calc(var(--tam-5) * 1.7)); line-height: .98; }
+.p-vitrine .interna h1 { font-size: clamp(var(--tam-3), 1rem + 2.4vw, calc(var(--tam-5) * 1.05)); }
+.p-cartaz :is(.i-oferta, .i-sobre) { background: var(--cor-campo); color: var(--cor-sobre-campo); }
+.p-cartaz :is(.i-oferta, .i-sobre) :is(a:not(.botao), .preco, .exemplo) { color: inherit; border-color: currentColor; }
+.p-cartaz .i-oferta .botao { background: var(--cor-sobre-campo); color: var(--cor-campo); border-color: var(--cor-sobre-campo); }
+.p-cartaz .detalhe .img { aspect-ratio: auto; height: clamp(200px, 30vw, 420px); border-radius: 0; }
+.p-vitrine .detalhe > :first-child, .p-vitrine .contato > :first-child { background: var(--cor-campo); color: var(--cor-sobre-campo); border-radius: var(--raio-grande); padding: clamp(20px, 4vw, 48px); }
+.p-vitrine :is(.detalhe, .contato) > :first-child :is(a:not(.botao), .preco, .exemplo, .suave) { color: inherit; border-color: currentColor; }
+.p-vitrine .detalhe .botao { background: var(--cor-sobre-campo); border-color: var(--cor-sobre-campo); color: var(--cor-campo); }
+.p-balcao .i-contato form { background: var(--cor-superficie); border-radius: var(--raio-grande); padding: clamp(20px, 3vw, 36px); }
+.p-mapa .contato > :last-child { border-left: 3px solid var(--cor-destaque); padding-left: var(--esp-4); }
+.interna .chamada, .interna .apoio { margin-top: var(--esp-4); }
 [hidden] { display: none !important; }
 
 @media (max-width: 719px) {
   .hero--vitrine .grade > div.azulejo:not(.texto) { display: none; }
   .hero--vitrine a.azulejo .img { flex: none; height: 120px; }
+}
+/* Páginas internas no celular e no tablet: cada composição empilha do seu jeito.
+   Só imagens mudam de ordem; links e campos seguem a ordem do texto. */
+@media (max-width: 939px) {
+  :is(.p-coluna, .p-indice, .p-faixa, .p-mapa) .interna :is(.detalhe, .contato) { grid-template-columns: 1fr; }
+  /* Coluna: faixa de leitura estreita, título contido, imagem em tira. */
+  .p-coluna .interna .miolo { width: min(600px, 100% - 2 * clamp(42px, 13vw, 96px)); }
+  .p-coluna .interna h1 { font-size: var(--tam-3); }
+  .p-coluna .detalhe .img { aspect-ratio: 3 / 1; }
+  /* Cartaz: imagem de ponta a ponta antes do título grande; formulário em faixa. */
+  .p-cartaz .interna h1 { font-size: clamp(var(--tam-3), 1rem + 7vw, calc(var(--tam-5) * 1.4)); }
+  .p-cartaz .detalhe .img { order: -1; margin-inline: calc(50% - 50vw); height: min(70vw, 460px); }
+  .p-cartaz :is(.i-contato form, .i-lista .zig) { margin-inline: calc(50% - 50vw); padding-inline: clamp(18px, 4vw, 56px); }
+  .p-cartaz .i-contato form { background: var(--cor-superficie); padding-block: var(--esp-5); }
+  .p-cartaz :is(.contato > :first-child, .i-lista .cab) { margin-inline: calc(50% - 50vw); padding: clamp(96px, 50vw, 240px) clamp(18px, 4vw, 56px) var(--esp-5); background: var(--cor-campo); color: var(--cor-sobre-campo); }
+  .p-cartaz :is(.contato > :first-child, .i-lista .cab) :is(.suave, .etiqueta, .exemplo) { color: inherit; border-color: currentColor; }
+  /* Índice: miniatura, título menor e itens lado a lado, como um catálogo. */
+  .p-indice .interna h1 { font-size: var(--tam-3); }
+  .p-indice .detalhe .img { order: -1; width: 112px; aspect-ratio: 1; }
+  .p-indice .i-lista [data-lista] { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-3); }
+  .p-indice .i-contato form { display: grid; grid-template-columns: 1fr 1fr; gap: var(--esp-3); }
+  .p-indice .i-contato form > :is(:has(textarea), :last-child, .botao) { grid-column: 1 / -1; }
+  /* Vitrine: o painel colorido é a peça; imagem quadrada logo abaixo. */
+  .p-vitrine .interna :is(.detalhe, .contato) { gap: var(--esp-3); }
+  .p-vitrine :is(.detalhe, .contato) > :first-child { padding: clamp(28px, 8vw, 48px); }
+  .p-vitrine .detalhe .img { aspect-ratio: 1; }
+  /* Balcão: ações em largura total, pedido em cartão. */
+  .p-balcao .interna .botao { width: 100%; }
+  .p-balcao .detalhe .img { aspect-ratio: 5 / 2; }
+  .p-balcao .i-lista .cartoes { grid-template-columns: 1fr; }
+  /* Faixas: o texto vira uma banda de ponta a ponta; imagem também. */
+  .p-faixa .interna :is(.detalhe, .contato) > :first-child, .p-faixa .i-lista .cab { margin-inline: calc(50% - 50vw); padding: calc(var(--esp-6) * 2) clamp(18px, 4vw, 56px) var(--esp-6); background: var(--cor-superficie); }
+  .p-faixa .detalhe .img { margin-inline: calc(50% - 50vw); aspect-ratio: 16 / 9; }
+  /* Mapa: um fio guia o texto pela margem. */
+  .p-mapa .interna :is(.detalhe, .contato) > :first-child, .p-mapa .i-lista .cab { border-left: 3px solid var(--cor-destaque); padding-left: clamp(24px, 7vw, 40px); }
+  .p-mapa .detalhe .img { margin-left: clamp(27px, calc(7vw + 3px), 43px); }
+  /* A rota segue: lista e formulário descem um degrau a mais, presos ao mesmo fio. */
+  .p-mapa .i-lista [data-lista], .p-mapa .contato > :last-child { grid-template-columns: 1fr; border-left: 3px solid var(--cor-destaque); padding-left: clamp(52px, 15vw, 72px); }
+}
+@media (min-width: 720px) and (max-width: 939px) {
+  .p-mapa .contato > :last-child { border-left: 0; padding-left: 0; }
 }
 @media (min-width: 720px) {
   .p-indice .topo .miolo { display: grid; grid-template-columns: 1fr auto; }
@@ -186,7 +247,7 @@ textarea { min-height: 120px; resize: vertical; }
   .sobre--margem .miolo { grid-template-columns: 1fr 2fr; }
   .sobre--dividido .miolo { grid-template-columns: 1fr 1fr; }
   .duas { grid-template-columns: 1fr 1fr; }
-  .p-faixa .secao:not(.hero) > .miolo { display: grid; grid-template-columns: 4fr 8fr; gap: var(--esp-5); }
+  .p-faixa .secao:not(.hero, .interna) > .miolo, .p-faixa .i-lista > .miolo { display: grid; grid-template-columns: 4fr 8fr; gap: var(--esp-5); }
   .p-faixa .secao:nth-of-type(even):not(.acao--faixa) { background: var(--cor-superficie); }
   .p-faixa .secao .cartao { background: var(--cor-fundo); }
   .p-faixa .sobre--dividido .miolo { grid-template-columns: 5fr 7fr; }
@@ -195,6 +256,8 @@ textarea { min-height: 120px; resize: vertical; }
   .trilha.larga > li { padding: 60px 0 0; }
   .trilha.larga > li:not(:last-child)::after { left: 46px; right: -12px; top: 18px; bottom: auto; border: 0; border-top: 2px dashed var(--cor-borda); }
   .detalhe { grid-template-columns: 1fr 1fr; align-items: start; }
+  .p-cartaz :is(.detalhe, .contato) { grid-template-columns: 1fr; gap: var(--esp-5); }
+  .p-balcao .i-oferta .img { grid-column: 1 / -1; aspect-ratio: 5 / 1; }
   .contato { display: grid; grid-template-columns: 1fr 1.2fr; gap: var(--esp-6); align-items: start; }
 }
 @media (min-width: 940px) {
@@ -218,6 +281,33 @@ textarea { min-height: 120px; resize: vertical; }
   .p-mapa .topo ul { flex-direction: column; }
   .p-mapa .rodape { grid-column: 2; }
   .p-mapa .hero { padding-top: var(--esp-6); }
+}
+@media (min-width: 940px) {
+  /* Os seletores com .p- vencem as colunas padrão acima. */
+  .p-coluna .interna .miolo { max-width: 720px; }
+  .p-coluna :is(.detalhe, .contato) { display: grid; grid-template-columns: 1fr; gap: var(--esp-5); }
+  .p-coluna .detalhe .img { aspect-ratio: 4 / 1; }
+  .p-cartaz .i-contato form { max-width: 720px; }
+  .p-indice .i-lista > .miolo { display: grid; grid-template-columns: 5fr 7fr; gap: var(--esp-6); }
+  .p-indice .i-lista .cab { position: sticky; top: var(--esp-4); align-self: start; }
+  .p-indice .detalhe { grid-template-columns: 9fr 3fr; }
+  .p-indice .detalhe .img { aspect-ratio: 1; }
+  .p-indice .interna h1 { font-size: clamp(var(--tam-3), 1rem + 3.4vw, calc(var(--tam-5) * 1.1)); }
+  .p-indice .contato { grid-template-columns: 4fr 8fr; }
+  .p-vitrine .detalhe { grid-template-columns: 5fr 7fr; align-items: stretch; gap: var(--esp-3); }
+  .p-vitrine .contato { grid-template-columns: 1.4fr 1fr; }
+  .p-vitrine .contato > :first-child { min-height: 420px; display: flex; flex-direction: column; justify-content: end; }
+  .p-balcao .detalhe { grid-template-columns: 1.25fr 1fr; }
+  .p-balcao .contato { grid-template-columns: 1fr 1fr; }
+  .p-balcao .i-sobre .detalhe { grid-template-columns: 8fr 4fr; align-items: end; }
+  .p-faixa .detalhe { grid-template-columns: 4fr 8fr; }
+  .p-faixa .detalhe > .img { grid-column: 1; grid-row: 1; aspect-ratio: 3 / 4; }
+  .p-faixa .detalhe > :first-child { grid-column: 2; grid-row: 1; }
+  .p-faixa .i-contato { background: linear-gradient(90deg, var(--cor-superficie) 40%, transparent 40%); }
+  .p-faixa .contato { grid-template-columns: 5fr 8fr; gap: var(--esp-7); }
+  .p-mapa .detalhe { grid-template-columns: 1fr; }
+  .p-mapa .detalhe .img { aspect-ratio: 3 / 1; }
+  .p-mapa .contato { grid-template-columns: 1fr; gap: var(--esp-5); }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }

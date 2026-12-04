@@ -434,3 +434,31 @@ test('tela baixa e zoom: a barra fixa não cobre o campo em foco', { timeout: 60
     await p.context().close();
   }
 });
+
+test('destravar pelo teclado atualiza o nome antigo, avisa e pode ser desfeito', { timeout: 60_000 }, async () => {
+  const { p, erros } = await pagina();
+  await ateDirecoes(p);
+  await p
+    .getByRole('button', { name: /^Usar esta: / })
+    .first()
+    .click();
+  await p.getByRole('heading', { name: 'Protótipo' }).waitFor();
+  const item = () => p.locator('.secao-item').filter({ has: p.locator('summary strong', { hasText: /^Sobre$/ }) });
+  const trava = () => item().getByLabel(/^Travar/);
+  await item().locator('summary').press('Enter');
+  await trava().press('Space');
+  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByLabel('Nome', { exact: true }).fill('Forno Novo');
+  await p.getByRole('button', { name: 'Protótipo' }).click();
+  await item().locator('summary', { hasText: 'texto do briefing antigo' }).press('Enter');
+  assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Padaria Aurora');
+  await axe(p, 'seção com texto antigo');
+  await trava().press('Space');
+  assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Forno Novo');
+  assert.ok(await trava().evaluate((x) => x === document.activeElement), 'o foco fica na caixa');
+  await p.getByText('Texto atualizado pelo briefing').waitFor({ state: 'attached' });
+  await previa(p).getByRole('heading', { name: 'Sobre Forno Novo' }).first().waitFor();
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Padaria Aurora');
+  assert.deepEqual(erros, []);
+});

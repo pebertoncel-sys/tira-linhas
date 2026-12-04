@@ -150,15 +150,19 @@ export function montarSite(b: BriefEfetivo, d: Direcao, anterior: Site | null, o
   return { secoes: novas };
 }
 
+type Texto = Pick<Secao, 'titulo' | 'texto' | 'itens'>;
+const mesmoTexto = (a: Texto, b: Texto) =>
+  a.titulo === b.titulo && a.texto === b.texto && JSON.stringify(a.itens) === JSON.stringify(b.itens);
+
 /** Atualiza só conteúdo ainda de exemplo quando o briefing muda. */
 export function atualizarConteudo(site: Site, b: BriefEfetivo, antigo: BriefEfetivo, ofertaInformada: boolean): Site {
   return {
     secoes: site.secoes.map((s) => {
-      if (s.travada) return s;
+      if (s.travada && s.desatualizada) return s;
       const antes = conteudo(s.tipo, antigo, ofertaInformada);
       const depois = conteudo(s.tipo, b, ofertaInformada);
-      const intacta =
-        s.titulo === antes.titulo && s.texto === antes.texto && JSON.stringify(s.itens) === JSON.stringify(antes.itens);
+      const intacta = mesmoTexto(s, antes);
+      if (s.travada) return intacta && !mesmoTexto(antes, depois) ? { ...s, desatualizada: true as const } : s;
       return intacta
         ? { ...s, titulo: depois.titulo, texto: depois.texto, itens: depois.itens, exemplo: depois.exemplo }
         : s;
@@ -167,7 +171,27 @@ export function atualizarConteudo(site: Site, b: BriefEfetivo, antigo: BriefEfet
 }
 
 export function mudarSecao(site: Site, id: string, mudanca: Partial<Secao>): Site {
-  return { secoes: site.secoes.map((s) => (s.id === id ? { ...s, ...mudanca } : s)) };
+  return {
+    secoes: site.secoes.map((s) => {
+      if (s.id !== id) return s;
+      const { desatualizada, ...nova } = { ...s, ...mudanca };
+      // Texto editado pela pessoa deixa de ser automático: nunca é trocado ao destravar.
+      return desatualizada && mesmoTexto(s, nova) ? { ...nova, desatualizada } : nova;
+    }),
+  };
+}
+
+/** Destrava. Se o texto automático ficou para trás do briefing, atualiza. */
+export function destravarSecao(site: Site, id: string, b: BriefEfetivo, ofertaInformada: boolean): Site {
+  return {
+    secoes: site.secoes.map((s) => {
+      if (s.id !== id) return s;
+      const { desatualizada, ...solta } = { ...s, travada: false };
+      if (!desatualizada) return solta;
+      const { titulo, texto, itens, exemplo } = conteudo(s.tipo, b, ofertaInformada);
+      return { ...solta, titulo, texto, itens, exemplo };
+    }),
+  };
 }
 
 export function moverSecao(site: Site, id: string, passo: -1 | 1): Site {

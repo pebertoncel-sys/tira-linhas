@@ -143,6 +143,8 @@ export interface Secao {
   oculta: boolean;
   /** Verdadeiro enquanto o conteúdo for de exemplo. */
   exemplo: boolean;
+  /** O briefing mudou enquanto a seção estava travada; o texto ainda é o automático antigo. */
+  desatualizada?: true;
 }
 
 export interface Site {

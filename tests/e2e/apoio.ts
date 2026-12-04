@@ -8,8 +8,10 @@ process.env.TIRA_LINHAS_DADOS = path.join(tmp, 'dados');
 export const CAPTURAS = path.resolve('capturas');
 await mkdir(CAPTURAS, { recursive: true });
 
-/** Usa o Chrome ou o Edge já instalado; não baixa navegador. */
+/** Usa o Chrome ou o Edge já instalado; não baixa navegador. TL_NAVEGADOR=msedge força um deles. */
 export async function abrirNavegador(): Promise<Browser> {
+  const pedido = process.env.TL_NAVEGADOR;
+  if (pedido) return chromium.launch({ channel: pedido });
   for (const channel of ['chrome', 'msedge'])
     try {
       return await chromium.launch({ channel });

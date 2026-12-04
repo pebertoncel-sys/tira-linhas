@@ -6,13 +6,13 @@ Oficina local para conceber, prototipar, revisar e melhorar sites. Roda no seu c
 
 ## O que faz
 
-| Etapa     | Recursos                                                                                                                                          |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Briefing  | Aceita pedido vago. Mostra o que supôs, o que falta e o que se contradiz. Avisa sobre cópia, promessa sem base, dados reais e ativos sem licença. |
-| Direções  | Propõe quatro caminhos com composição, cor, letra e forma diferentes. Dá para comparar, combinar, ajustar e guardar.                              |
-| Protótipo | Gera um site de várias páginas com carregando, vazio, erro e sucesso. Edita, trava, oculta e move seções. Guarda e compara versões.               |
-| Revisão   | Lê uma pasta, um código colado ou o protótipo. Mede no navegador em três larguras. Mostra cada correção antes de aplicar, guarda cópia e desfaz.  |
-| Entrega   | ZIP com HTML, CSS, JavaScript, fontes, licenças das fontes, tokens e guia. Não depende do Tira-linhas para abrir.                                 |
+| Etapa     | Recursos                                                                                                                                                       |
+| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Briefing  | Aceita pedido vago. Mostra o que supôs, o que falta e o que se contradiz. Avisa sobre cópia, promessa sem base, dados reais e ativos sem licença.              |
+| Direções  | Propõe quatro caminhos com composição, cor, letra e forma diferentes, também nas páginas internas e no celular. Dá para comparar, combinar, ajustar e guardar. |
+| Protótipo | Gera um site de várias páginas com carregando, vazio, erro e sucesso. Edita, trava, oculta e move seções. Guarda e compara versões.                            |
+| Revisão   | Lê uma pasta, um código colado ou o protótipo. Mede no navegador em três larguras. Mostra cada correção antes de aplicar, guarda cópia e desfaz.               |
+| Entrega   | ZIP com HTML, CSS, JavaScript, fontes, licenças das fontes, tokens e guia. Não depende do Tira-linhas para abrir.                                              |
 
 ## Instalar e abrir
 
@@ -42,7 +42,7 @@ npm test
 npm run test:e2e
 ```
 
-`test:e2e` usa o Chrome ou o Edge já instalado. Não baixa navegador. Os resultados reais estão em [docs/AVALIACAO.md](docs/AVALIACAO.md).
+`test:e2e` usa o Chrome ou o Edge já instalado. Não baixa navegador. Para escolher, defina `TL_NAVEGADOR` como `chrome` ou `msedge`. Os resultados reais estão em [docs/AVALIACAO.md](docs/AVALIACAO.md).
 
 ## Limites
 
@@ -50,7 +50,7 @@ npm run test:e2e
 - **Teste automático acha só uma parte dos problemas.** Sem achado não quer dizer site acessível.
 - A revisão corrige HTML e CSS. Não corrige JSX, Vue, PHP nem scripts.
 - Formulários do protótipo são simulação. Nada é enviado.
-- Testado só no Windows com Chrome. Firefox, Safari, macOS e Linux não foram testados.
+- Testado só no Windows, com Chrome e Edge. Firefox, Safari, macOS e Linux não foram testados.
 - A contagem de problemas não mede beleza. A nota de design em [docs/RUBRICA.md](docs/RUBRICA.md) é opinião.
 
 ## Segurança e privacidade

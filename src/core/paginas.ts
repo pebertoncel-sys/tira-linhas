@@ -112,11 +112,12 @@ function hero(s: Secao, c: Ctx): string {
   }
 }
 
-function ofertas(s: Secao, c: Ctx): string {
-  const cab = `<div class="cab">${etiqueta(s)}<h2 id="t-${s.id}">${esc(s.titulo)}</h2>${s.texto ? `<p>${esc(s.texto)}</p>` : ''}</div>`;
-  const titulo = (i: ItemSecao, k: number) => `<h3><a href="${linkOferta(c, k)}">${esc(i.titulo)}</a></h3>`;
+/** Lista de ofertas no formato da seção. Na página própria, os nomes são nível 2. */
+function listaOfertas(s: Secao, c: Ctx, nivel: 2 | 3, atributo = ''): string {
+  const titulo = (i: ItemSecao, k: number) =>
+    `<h${nivel}><a href="${linkOferta(c, k)}">${esc(i.titulo)}</a></h${nivel}>`;
   const lista = (classe: string, f: (i: ItemSecao, k: number) => string) =>
-    `<ul class="${classe}">${s.itens.map(f).join('')}</ul>`;
+    `<ul class="${classe}"${atributo}>${s.itens.map(f).join('')}</ul>`;
   let corpo: string;
   switch (s.variante) {
     case 'tabela':
@@ -141,7 +142,12 @@ function ofertas(s: Secao, c: Ctx): string {
     default:
       corpo = lista('cartoes', (i, k) => `<li class="cartao">${titulo(i, k)}<p>${esc(i.texto)}</p>${preco(i)}</li>`);
   }
-  return `<div class="miolo">${cab}${corpo}</div>`;
+  return corpo;
+}
+
+function ofertas(s: Secao, c: Ctx): string {
+  const cab = `<div class="cab">${etiqueta(s)}<h2 id="t-${s.id}">${esc(s.titulo)}</h2>${s.texto ? `<p>${esc(s.texto)}</p>` : ''}</div>`;
+  return `<div class="miolo">${cab}${listaOfertas(s, c, 3)}</div>`;
 }
 
 function processo(s: Secao): string {
@@ -270,11 +276,11 @@ export function gerarArquivos(b: BriefEfetivo, d: Direcao, site: Site): Arquivos
     c,
     'ofertas.html',
     `Ofertas | ${b.nome}`,
-    `<section class="secao"><div class="miolo"><div class="cab">${etiq}<h1>${esc(sOfertas?.titulo || 'Ofertas')}</h1></div>
+    `<section class="secao interna i-lista"><div class="miolo"><div class="cab">${etiq}<h1>${esc(sOfertas?.titulo || 'Ofertas')}</h1></div>
 <div><div class="campo"><label for="busca">Buscar nas ofertas</label><input id="busca" type="search"></div>
 <p id="estado-lista" role="status"></p>
 <div class="esqueleto" hidden><span></span><span></span><span></span></div>
-<ul data-lista>${itens.map((i, k) => linhaItem(c, i, k)).join('')}</ul>
+${sOfertas?.itens.length ? listaOfertas(sOfertas, c, 2, ' data-lista') : `<ul data-lista>${itens.map((i, k) => linhaItem(c, i, k)).join('')}</ul>`}
 ${simulador(
   [
     ['normal', 'Com ofertas'],
@@ -285,13 +291,18 @@ ${simulador(
   'simular',
 )}</div></div></section>`,
   );
+  // No balcão o pedido fica sempre ao lado do assunto, como na abertura.
+  const pedido =
+    d.partido === 'balcao'
+      ? `<div class="painel"><h2>${esc(ACAO[b.objetivo].titulo)}</h2>${formulario(c, 'pedido', true)}</div>`
+      : '';
   itens.forEach((i, k) => {
     const prox = itens[(k + 1) % itens.length];
     arquivos[`oferta-${k + 1}.html`] = casca(
       c,
       `oferta-${k + 1}.html`,
       `${i.titulo} | ${b.nome}`,
-      `<section class="secao"><div class="miolo"><div class="detalhe"><div><nav class="migalha" aria-label="Caminho"><a href="ofertas.html">Ofertas</a></nav>${etiq}<h1>${esc(i.titulo)}</h1><p class="apoio">${esc(i.texto)}</p><p>${preco(i)}</p><div class="chamada">${botao(c)}</div></div>${img(c, k + 5)}</div>
+      `<section class="secao interna i-oferta"><div class="miolo"><div class="detalhe"><div><nav class="migalha" aria-label="Caminho"><a href="ofertas.html">Ofertas</a></nav>${etiq}<h1>${esc(i.titulo)}</h1><p class="apoio">${esc(i.texto)}</p><p>${preco(i)}</p>${pedido ? '' : `<div class="chamada">${botao(c)}</div>`}</div>${pedido}${img(c, k + 5)}</div>
 ${prox && itens.length > 1 ? `<p class="migalha"><a href="oferta-${((k + 1) % itens.length) + 1}.html">Próxima: ${esc(prox.titulo)}</a></p>` : ''}</div></section>`,
     );
   });
@@ -299,13 +310,13 @@ ${prox && itens.length > 1 ? `<p class="migalha"><a href="oferta-${((k + 1) % it
     c,
     'sobre.html',
     `Sobre | ${b.nome}`,
-    `<section class="secao"><div class="miolo"><div class="detalhe"><div>${sSobre ? etiqueta(sSobre) : ''}<h1>${esc(sSobre?.titulo ?? `Sobre ${b.nome}`)}</h1><p class="apoio">${esc(sSobre?.texto ?? '')}</p></div>${img(c, 11)}</div></div></section>${sProc ? secao(sProc, c) : ''}`,
+    `<section class="secao interna i-sobre"><div class="miolo"><div class="detalhe"><div>${sSobre ? etiqueta(sSobre) : ''}<h1>${esc(sSobre?.titulo ?? `Sobre ${b.nome}`)}</h1><p class="apoio">${esc(sSobre?.texto ?? '')}</p></div>${img(c, 11)}</div></div></section>${sProc ? secao(sProc, c) : ''}`,
   );
   arquivos['contato.html'] = casca(
     c,
     'contato.html',
     `Contato | ${b.nome}`,
-    `<section class="secao"><div class="miolo"><div class="contato"><div><h1>${esc(ACAO[b.objetivo].titulo)}</h1><p class="apoio">${esc(ACAO[b.objetivo].texto)}</p><p class="suave">${b.contato ? esc(b.contato) : 'Contato verdadeiro entra aqui.'}</p></div><div>${formulario(c, 'contato', false)}${simulador(
+    `<section class="secao interna i-contato"><div class="miolo"><div class="contato"><div><h1>${esc(ACAO[b.objetivo].titulo)}</h1><p class="apoio">${esc(ACAO[b.objetivo].texto)}</p><p class="suave">${b.contato ? esc(b.contato) : 'Contato verdadeiro entra aqui.'}</p></div><div>${formulario(c, 'contato', false)}${simulador(
       [
         ['sucesso', 'Envio com sucesso'],
         ['erro', 'Envio com erro'],
