@@ -6,7 +6,7 @@ Ordem por risco e valor. Opinião nossa, ainda sem retorno de usuários.
 
 1. Teste com pessoas: donos de negócio, freelancers e quem usa leitor de tela e teclado. Roteiro pronto em [ROTEIRO-TESTE.md](ROTEIRO-TESTE.md); ninguém testou ainda.
 2. Leitor de tela real (NVDA, VoiceOver).
-3. Firefox, Safari, macOS e Linux. `TL_NAVEGADOR=firefox` já existe; falta o navegador instalado e uma máquina Linux.
+3. Firefox, Safari, macOS e Linux. `TL_NAVEGADOR=firefox` já existe. Nesta máquina o Windows bloqueia o Firefox do Playwright, que não tem assinatura; falta uma máquina sem esse bloqueio e uma máquina Linux.
 4. Nova avaliação de design por alguém de fora.
 
 ## P1
