@@ -11,10 +11,14 @@ import {
   conferirProjeto,
   criarVersao,
   escolherDirecao,
+  manterMarcaNoTexto,
   mudarBrief,
+  nomeAntigoNoTexto,
   novoProjeto,
   restaurarVersao,
+  trocarMarcaNoTexto,
 } from '../../src/core/projeto.ts';
+import { posicoesDoNome } from '../../src/core/marca.ts';
 import { SETORES } from '../../src/core/setores.ts';
 import { compararVersoes, destravarSecao, montarSite, moverSecao, mudarSecao } from '../../src/core/site.ts';
 import { sugerir } from '../../src/core/sugestoes.ts';
@@ -414,4 +418,58 @@ test('destravar: briefing que não afeta a seção não marca nada; arquivo ruim
   const ruim = JSON.parse(JSON.stringify(p));
   ruim.site.secoes[0].desatualizada = 'sim';
   assert.equal(conferirProjeto(ruim).ok, false);
+});
+
+test('nome antigo: acha com maiúscula, acento e no meio da frase, só em palavra inteira', () => {
+  const t = 'Na PADARIA AURORÁ, o pão sai cedo. Padaria Auroras não conta. Visite a padaria aurora.';
+  assert.deepEqual(
+    posicoesDoNome(t, 'Padaria Aurora').map(([a, b]) => t.slice(a, b)),
+    ['PADARIA AURORÁ', 'padaria aurora'],
+  );
+  // Acento decomposto (NFD) também é achado e trocado inteiro.
+  const nfd = 'Café Lúa abre cedo.'.normalize('NFD');
+  assert.equal(posicoesDoNome(nfd, 'café lua').length, 1);
+});
+
+test('nome antigo: lista texto editado, troca um por um ou todos, e o automático segue atualizando', () => {
+  let p = pronto();
+  p = { ...p, site: mudarSecao(p.site!, 'acao', { texto: 'Peça na Padaria Aurora. A padaria aurora entrega.' }) };
+  const ofertas = p.site!.secoes.find((s) => s.tipo === 'ofertas')!;
+  p = {
+    ...p,
+    site: mudarSecao(p.site!, ofertas.id, {
+      itens: ofertas.itens.map((x, k) => (k === 0 ? { ...x, texto: 'Receita da Padaria Aurora' } : x)),
+    }),
+  };
+  assert.deepEqual(nomeAntigoNoTexto(p), []);
+  p = mudarBrief(p, { ...p.brief, nome: 'Forno Novo' });
+  // Texto automático (Sobre) já usa o nome novo.
+  assert.equal(p.site!.secoes.find((s) => s.tipo === 'sobre')!.titulo, 'Sobre Forno Novo');
+  const lista = nomeAntigoNoTexto(p);
+  assert.equal(lista.length, 3);
+  assert.match(lista[0]!.onde, /item 1, descrição/);
+  assert.equal(lista[0]!.pagina, 'Ofertas e página da oferta 1');
+  assert.match(lista[1]!.onde, /texto$/);
+  p = trocarMarcaNoTexto(p, lista[2]!.chave);
+  assert.equal(p.site!.secoes.find((s) => s.id === 'acao')!.texto, 'Peça na Padaria Aurora. A Forno Novo entrega.');
+  assert.equal(nomeAntigoNoTexto(p).length, 2);
+  // Projeto salvo e aberto de novo continua sabendo o nome antigo.
+  const volta = conferirProjeto(JSON.parse(JSON.stringify(p)));
+  assert.ok(volta.ok);
+  assert.equal(nomeAntigoNoTexto(volta.projeto).length, 2);
+  p = trocarMarcaNoTexto(p);
+  assert.deepEqual(nomeAntigoNoTexto(p), []);
+  assert.equal(p.marcaNoTexto, 'Forno Novo');
+  assert.equal(p.site!.secoes.find((s) => s.tipo === 'ofertas')!.itens[0]!.texto, 'Receita da Forno Novo');
+});
+
+test('nome antigo: manter o texto encerra o aviso; projeto antigo sem o campo também avisa', () => {
+  let p = pronto();
+  p = { ...p, site: mudarSecao(p.site!, 'acao', { texto: 'Padaria Aurora desde 1990' }) };
+  const { marcaNoTexto: _, ...antigo } = p;
+  let q = mudarBrief(antigo as Projeto, { ...p.brief, nome: 'Forno Novo' });
+  assert.equal(nomeAntigoNoTexto(q).length, 1);
+  q = manterMarcaNoTexto(q);
+  assert.deepEqual(nomeAntigoNoTexto(q), []);
+  assert.equal(q.site!.secoes.find((s) => s.id === 'acao')!.texto, 'Padaria Aurora desde 1990');
 });

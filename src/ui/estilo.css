@@ -442,6 +442,16 @@ dd {
 .aviso.erro {
   background: var(--lapis-claro);
 }
+.nome-antigo li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--e1) var(--e2);
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--e1) 0;
+  border-top: 1px solid var(--guia-clara);
+  overflow-wrap: anywhere;
+}
 .cabeca {
   display: flex;
   flex-wrap: wrap;

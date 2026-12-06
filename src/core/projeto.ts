@@ -1,6 +1,7 @@
 import { analisarBrief, briefVazio, OBJETIVOS } from './brief.ts';
 import { PARTIDOS } from './direcoes.ts';
 import { PARES } from './fontes.ts';
+import { acharNomeAntigo, type Ocorrencia, trocarNomeAntigo } from './marca.ts';
 import { gerarPaleta, NOMES_COR } from './paleta.ts';
 import { SETORES } from './setores.ts';
 import { atualizarConteudo, montarSite, VARIANTES } from './site.ts';
@@ -31,8 +32,30 @@ export function mudarBrief(p: Projeto, brief: Brief): Projeto {
   const antigo = analisarBrief(p.brief).efetivo;
   const novo = analisarBrief(brief).efetivo;
   const site = p.site ? atualizarConteudo(p.site, novo, antigo, temOferta(brief)) : null;
-  return { ...p, brief, nome: brief.nome.trim() || 'Projeto sem nome', site };
+  const r: Projeto = { ...p, brief, nome: brief.nome.trim() || 'Projeto sem nome', site };
+  // Projetos antigos não guardam o nome; vale o que estava antes desta mudança.
+  if (site && r.marcaNoTexto === undefined) r.marcaNoTexto = antigo.nome;
+  return r;
 }
+
+const nomeAtual = (p: Projeto) => analisarBrief(p.brief).efetivo.nome;
+
+/** Onde o nome antigo da marca ainda aparece no protótipo. Vazio se o nome não mudou. */
+export function nomeAntigoNoTexto(p: Projeto): Ocorrencia[] {
+  if (!p.site || p.marcaNoTexto === undefined) return [];
+  return acharNomeAntigo(p.site, p.marcaNoTexto, nomeAtual(p));
+}
+
+/** Troca uma ocorrência (pela chave) ou todas. Sem nenhuma restante, o nome novo passa a valer. */
+export function trocarMarcaNoTexto(p: Projeto, chave?: string): Projeto {
+  if (!p.site || p.marcaNoTexto === undefined) return p;
+  const site = trocarNomeAntigo(p.site, p.marcaNoTexto, nomeAtual(p), chave);
+  const r = { ...p, site };
+  return nomeAntigoNoTexto(r).length ? r : manterMarcaNoTexto(r);
+}
+
+/** A pessoa decidiu manter o texto como está. */
+export const manterMarcaNoTexto = (p: Projeto): Projeto => ({ ...p, marcaNoTexto: nomeAtual(p) });
 
 export const MAX_VERSOES = 30;
 
@@ -56,7 +79,7 @@ export function escolherDirecao(p: Projeto, d: Direcao, id: string, agora: strin
   const mudou = p.escolhida && JSON.stringify(p.escolhida) !== JSON.stringify(d);
   const base = mudou ? criarVersao(p, `Antes de “${d.nome}”`, id, agora, true) : p;
   const site = montarSite(analisarBrief(p.brief).efetivo, d, p.site, temOferta(p.brief));
-  return { ...base, escolhida: d, site };
+  return { ...base, escolhida: d, site, marcaNoTexto: p.marcaNoTexto ?? nomeAtual(p) };
 }
 
 /** Restaura e guarda o estado atual como versão, para nada se perder. */
@@ -160,6 +183,7 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
       site: (x.site as Projeto['site']) ?? null,
       versoes: x.versoes as Versao[],
       semente: Number(x.semente) || 0,
+      ...(typeof x.marcaNoTexto === 'string' ? { marcaNoTexto: x.marcaNoTexto } : {}),
     },
   };
 }

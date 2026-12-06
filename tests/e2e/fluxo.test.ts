@@ -462,3 +462,39 @@ test('destravar pelo teclado atualiza o nome antigo, avisa e pode ser desfeito',
   assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Padaria Aurora');
   assert.deepEqual(erros, []);
 });
+
+test('nome antigo no texto editado: lista, troca um, troca todos e desfaz', { timeout: 60_000 }, async () => {
+  const { p, erros } = await pagina();
+  await ateDirecoes(p);
+  await p
+    .getByRole('button', { name: /^Usar esta: / })
+    .first()
+    .click();
+  await p.getByRole('heading', { name: 'Protótipo' }).waitFor();
+  const item = () =>
+    p.locator('.secao-item').filter({ has: p.locator('summary strong', { hasText: /^Chamada final$/ }) });
+  await item().locator('summary').click();
+  await item().getByLabel('Texto').fill('Na Padaria Aurora o pão sai às 7h. A PADARIA AURORA fecha às 19h.');
+  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByLabel('Nome', { exact: true }).fill('Forno Novo');
+  await p.getByRole('button', { name: 'Protótipo' }).click();
+  const aviso = p.locator('.aviso', { hasText: 'O nome mudou para “Forno Novo”' });
+  await aviso.getByText('ainda aparece em 2 lugares').waitFor();
+  await axe(p, 'aviso do nome antigo');
+  await aviso.getByRole('button', { name: /^Trocar em / }).nth(1).click();
+  await aviso.getByText('ainda aparece em 1 lugar').waitFor();
+  assert.equal(
+    await item().getByLabel('Texto').inputValue(),
+    'Na Padaria Aurora o pão sai às 7h. A Forno Novo fecha às 19h.',
+  );
+  await aviso.getByRole('button', { name: 'Trocar todos' }).click();
+  await aviso.waitFor({ state: 'detached' });
+  assert.equal(
+    await item().getByLabel('Texto').inputValue(),
+    'Na Forno Novo o pão sai às 7h. A Forno Novo fecha às 19h.',
+  );
+  await previa(p).getByText('Na Forno Novo o pão sai às 7h').first().waitFor();
+  await p.getByRole('button', { name: 'Desfazer' }).click();
+  await aviso.getByText('ainda aparece em 1 lugar').waitFor();
+  assert.deepEqual(erros, []);
+});

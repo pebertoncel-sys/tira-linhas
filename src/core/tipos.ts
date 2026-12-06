@@ -174,6 +174,8 @@ export interface Projeto {
   site: Site | null;
   versoes: Versao[];
   semente: number;
+  /** Nome da marca que o texto do protótipo usa. Se o nome mudar, o programa procura o antigo. */
+  marcaNoTexto?: string;
 }
 
 export type Arquivos = Record<string, string>;
