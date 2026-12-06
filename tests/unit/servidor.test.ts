@@ -292,3 +292,43 @@ test('lixeira: dá para trazer o projeto de volta', async () => {
   assert.equal((await pedir('GET', '/api/projetos/p-volta')).corpo.nome, 'Padaria');
   assert.equal((await post('projetos/restaurar', { id: 'p-volta' })).status, 404);
 });
+
+const naLixeira = async () =>
+  (await pedir('GET', '/api/lixeira')).corpo as { item: string; id: string; nome: string; excluidoEm: string }[];
+
+test('lixeira: lista com data, restaura idêntico e apaga de vez só com confirmação', async () => {
+  await pedir('PUT', '/api/projetos/p-lista', { ...projeto(), id: 'p-lista' });
+  const pasta = path.join(tmp, 'dados');
+  const antes = await readFile(path.join(pasta, 'projetos', 'p-lista.json'));
+  await pedir('DELETE', '/api/projetos/p-lista');
+  const x = (await naLixeira()).find((i) => i.id === 'p-lista')!;
+  assert.equal(x.nome, 'Padaria');
+  assert.ok(Math.abs(Date.parse(x.excluidoEm) - Date.now()) < 60_000);
+  assert.equal((await post('lixeira/restaurar', { item: x.item })).status, 200);
+  assert.deepEqual(await readFile(path.join(pasta, 'projetos', 'p-lista.json')), antes, 'volta byte a byte');
+  assert.equal((await post('lixeira/restaurar', { item: x.item })).status, 404);
+
+  await pedir('DELETE', '/api/projetos/p-lista');
+  const y = (await naLixeira()).find((i) => i.id === 'p-lista')!;
+  assert.equal((await post('lixeira/apagar', { item: y.item })).status, 400, 'sem confirmação');
+  assert.equal((await post('lixeira/apagar', { item: y.item, confirmo: 'sim' })).status, 400);
+  assert.ok((await readdir(path.join(pasta, 'lixeira'))).includes(`${y.item}.json`));
+  assert.equal((await post('lixeira/apagar', { item: y.item, confirmo: true })).status, 200);
+  assert.ok(!(await readdir(path.join(pasta, 'lixeira'))).includes(`${y.item}.json`));
+  assert.equal((await post('lixeira/apagar', { item: y.item, confirmo: true })).status, 404);
+});
+
+test('lixeira: item fora do padrão é recusado e não sai da pasta', async () => {
+  for (const item of ['../projetos/p-lista', 'p-lista-1', 'p-lista-abc', '..\\x-1234567890123', 'P-1234567890123'])
+    for (const rota of ['lixeira/restaurar', 'lixeira/apagar'])
+      assert.equal((await post(rota, { item, confirmo: true })).status, 400, `${rota} ${item}`);
+});
+
+test('lixeira: restaurar não passa por cima de projeto com o mesmo identificador', async () => {
+  await pedir('PUT', '/api/projetos/p-dupla', { ...projeto(), id: 'p-dupla' });
+  await pedir('DELETE', '/api/projetos/p-dupla');
+  await pedir('PUT', '/api/projetos/p-dupla', { ...projeto(), id: 'p-dupla', nome: 'Outro' });
+  const x = (await naLixeira()).find((i) => i.id === 'p-dupla')!;
+  assert.equal((await post('lixeira/restaurar', { item: x.item })).status, 409);
+  assert.equal((await pedir('GET', '/api/projetos/p-dupla')).corpo.nome, 'Outro');
+});

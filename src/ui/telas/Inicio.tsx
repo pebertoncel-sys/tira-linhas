@@ -1,8 +1,8 @@
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { conferirProjeto, novoProjeto } from '../../core/projeto.ts';
 import type { Projeto } from '../../core/tipos.ts';
-import { api } from '../api.ts';
-import { Aviso } from '../comum.tsx';
+import { api, type NaLixeira } from '../api.ts';
+import { Aviso, Janela } from '../comum.tsx';
 import { agora, novoId } from '../estado.ts';
 import { anunciar } from '../foco.ts';
 
@@ -10,7 +10,12 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
   const [lista, setLista] = useState<{ id: string; nome: string; atualizadoEm: string }[] | null>(null);
   const [erro, setErro] = useState('');
   const [removido, setRemovido] = useState<{ id: string; nome: string } | null>(null);
-  const carregar = () => api.listar().then(setLista, (e: Error) => setErro(e.message));
+  const [lixeira, setLixeira] = useState<NaLixeira[] | null>(null);
+  const carregar = () =>
+    Promise.all([
+      api.listar().then(setLista, (e: Error) => setErro(e.message)),
+      api.verLixeira().then(setLixeira, (e: Error) => setErro(e.message)),
+    ]);
   useEffect(() => {
     void carregar();
   }, []);
@@ -98,7 +103,7 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
             <button
               type="button"
               class="leve"
-              aria-label={`Mover ${p.nome} para a lixeira`}
+              aria-label={`Mover para a lixeira: ${p.nome}`}
               onClick={() =>
                 api.lixeira(p.id).then(
                   () => {
@@ -115,6 +120,98 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
           </li>
         ))}
       </ul>
+      {lixeira && <Lixeira itens={lixeira} carregar={carregar} erro={setErro} />}
     </div>
+  );
+}
+
+const data = (iso: string) => new Date(iso).toLocaleString('pt-BR');
+
+/** Projetos excluídos: restaurar ou apagar de vez, este com confirmação. */
+function Lixeira(p: { itens: NaLixeira[]; carregar: () => Promise<unknown>; erro: (m: string) => void }) {
+  const [apagando, setApagando] = useState<NaLixeira | null>(null);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  // O item some da lista; o foco vai para o título da lixeira, que sempre existe.
+  const depois = (aviso: string) =>
+    p.carregar().then(() => {
+      titulo.current?.focus();
+      anunciar(aviso);
+    });
+  return (
+    <section class="lixeira" aria-labelledby="titulo-lixeira">
+      <h2 id="titulo-lixeira" ref={titulo} tabIndex={-1}>
+        Lixeira
+      </h2>
+      {!p.itens.length && <p>A lixeira está vazia.</p>}
+      {p.itens.length > 0 && (
+        <details>
+          <summary>
+            Ver {p.itens.length === 1 ? '1 projeto excluído' : `${p.itens.length} projetos excluídos`}
+          </summary>
+          <ul class="projetos">
+            {p.itens.map((x) => (
+              <li key={x.item}>
+                <span class="projeto">
+                  <strong>{x.nome}</strong>
+                  <span class="ajuda">Excluído em {data(x.excluidoEm)}</span>
+                </span>
+                <button
+                  type="button"
+                  class="leve"
+                  aria-label={`Restaurar ${x.nome}, excluído em ${data(x.excluidoEm)}`}
+                  onClick={() =>
+                    api.restaurarItem(x.item).then(
+                      () => void depois(`“${x.nome}” voltou para a lista de projetos.`),
+                      (e: Error) => p.erro(e.message),
+                    )
+                  }
+                >
+                  Restaurar
+                </button>
+                <button
+                  type="button"
+                  class="leve"
+                  aria-label={`Apagar de vez ${x.nome}, excluído em ${data(x.excluidoEm)}`}
+                  onClick={() => setApagando(x)}
+                >
+                  Apagar de vez
+                </button>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {apagando && (
+        <Janela titulo={`Apagar “${apagando.nome}” de vez?`} fechar={() => setApagando(null)}>
+          <p>
+            O arquivo sai deste computador e não pode ser recuperado pelo Tira-linhas. Excluído em{' '}
+            {data(apagando.excluidoEm)}.
+          </p>
+          <div class="acoes">
+            <button
+              type="button"
+              class="perigo"
+              onClick={() =>
+                api.apagarDeVez(apagando.item).then(
+                  () => {
+                    setApagando(null);
+                    void depois(`“${apagando.nome}” foi apagado de vez.`);
+                  },
+                  (e: Error) => {
+                    setApagando(null);
+                    p.erro(e.message);
+                  },
+                )
+              }
+            >
+              Apagar de vez
+            </button>
+            <button type="button" onClick={() => setApagando(null)}>
+              Cancelar
+            </button>
+          </div>
+        </Janela>
+      )}
+    </section>
   );
 }

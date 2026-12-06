@@ -45,6 +45,12 @@ export interface AberturaRevisao extends ResultadoRevisao {
   raiz: string;
   base: string;
 }
+export interface NaLixeira {
+  item: string;
+  id: string;
+  nome: string;
+  excluidoEm: string;
+}
 export interface Feita {
   id: string;
   arquivo: string;
@@ -58,6 +64,9 @@ export const api = {
   gravar: (p: Projeto) => json<Projeto>('PUT', `projetos/${p.id}`, p),
   lixeira: (id: string) => json<{ ok: true }>('DELETE', `projetos/${id}`),
   tirarDaLixeira: (id: string) => json<{ ok: true }>('POST', 'projetos/restaurar', { id }),
+  verLixeira: () => json<NaLixeira[]>('GET', 'lixeira'),
+  restaurarItem: (item: string) => json<{ ok: true }>('POST', 'lixeira/restaurar', { item }),
+  apagarDeVez: (item: string) => json<{ ok: true }>('POST', 'lixeira/apagar', { item, confirmo: true }),
   previa: (projeto: Projeto) => json<{ base: string; paginas: string[] }>('POST', 'previa', { projeto }),
   exportar: async (projeto: Projeto) => (await pedir('POST', 'exportar', { projeto })).blob(),
   revisarPasta: (pasta: string) => json<AberturaRevisao>('POST', 'revisar/pasta', { pasta }),

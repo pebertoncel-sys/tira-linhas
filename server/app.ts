@@ -12,7 +12,16 @@ import { caminhoSeguro, ErroUsuario, impressao, RAIZ } from './caminhos.ts';
 import { exportarZip } from './exportar.ts';
 import { abrirPasta, desfazerCorrecao, fazerCorrecao, revisarPasta, type Sessao, verCorrecao } from './pasta.ts';
 import { criarServidorPrevia, registrarPrevia, TIPOS } from './previa.ts';
-import { gravarProjeto, lerProjeto, listarProjetos, moverParaLixeira, tirarDaLixeira } from './projetos.ts';
+import {
+  apagarDaLixeira,
+  gravarProjeto,
+  lerProjeto,
+  listarLixeira,
+  listarProjetos,
+  moverParaLixeira,
+  restaurarDaLixeira,
+  tirarDaLixeira,
+} from './projetos.ts';
 
 const MAX_CORPO = 6_000_000;
 
@@ -82,6 +91,7 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
   async function api(req: IncomingMessage, rota: string): Promise<unknown> {
     const id = /^projetos\/([a-z0-9-]+)$/.exec(rota)?.[1];
     if (req.method === 'GET' && rota === 'projetos') return listarProjetos();
+    if (req.method === 'GET' && rota === 'lixeira') return listarLixeira();
     if (req.method === 'GET' && id) return lerProjeto(id);
     if (req.method === 'PUT' && id) return gravarProjeto(id, await corpo(req));
     if (req.method === 'DELETE' && id) return moverParaLixeira(id).then(() => ({ ok: true }));
@@ -90,6 +100,12 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
     switch (rota) {
       case 'projetos/restaurar':
         await tirarDaLixeira(texto(c.id, 'projeto'));
+        return { ok: true };
+      case 'lixeira/restaurar':
+        await restaurarDaLixeira(texto(c.item, 'item'));
+        return { ok: true };
+      case 'lixeira/apagar':
+        await apagarDaLixeira(texto(c.item, 'item'), c.confirmo);
         return { ok: true };
       case 'previa': {
         const p = projetoDe(c.projeto);

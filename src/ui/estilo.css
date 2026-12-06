@@ -233,6 +233,22 @@ button.forte {
 button.forte:hover:not(:disabled) {
   background: #27404f;
 }
+button.perigo {
+  background: var(--lapis);
+  border-color: var(--lapis);
+  color: #fff;
+}
+button.perigo:hover:not(:disabled) {
+  background: #8c0d24;
+}
+.lixeira {
+  margin-top: var(--e4);
+  max-width: 860px;
+}
+.lixeira .projeto {
+  display: flex;
+  flex-direction: column;
+}
 button.forte:disabled {
   color: #e8eef0;
   background: #5d6d76;

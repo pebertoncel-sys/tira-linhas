@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { cp, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { unzipSync } from 'fflate';
 import type { Browser, Page } from 'playwright-core';
+import { novoProjeto } from '../../src/core/projeto.ts';
 import { abrirNavegador, foto, tmp, vigiar } from './apoio.ts';
 
 const { iniciar } = await import('../../server/app.ts');
@@ -409,12 +410,12 @@ test('foco e retorno: janela, item removido, lixeira; cópia não apaga a outra 
   assert.ok(await p.getByRole('button', { name: 'Desfazer', exact: true }).isDisabled());
   await q.close();
   await p.getByRole('button', { name: 'Tira-linhas, ir para o início' }).click();
-  await p.getByRole('button', { name: 'Mover Foco (cópia) para a lixeira' }).click();
+  await p.getByRole('button', { name: 'Mover para a lixeira: Foco (cópia)' }).click();
   await p.getByText('foi para a lixeira', { exact: false }).first().waitFor();
   await p.waitForTimeout(300);
   assert.notEqual(await ativo(), 'BODY', 'foco após lixeira');
   await p.getByRole('button', { name: 'Desfazer', exact: true }).click();
-  await p.getByRole('button', { name: 'Mover Foco (cópia) para a lixeira' }).waitFor();
+  await p.getByRole('button', { name: 'Mover para a lixeira: Foco (cópia)' }).waitFor();
   // Só o conflito provocado aparece no console
   assert.deepEqual(
     erros.filter((e) => !/409/.test(e)),
@@ -511,4 +512,55 @@ test('nome antigo no texto editado: lista, troca um, troca todos e desfaz', { ti
   await p.getByRole('button', { name: 'Desfazer' }).click();
   await aviso.getByText('ainda aparece em 1 lugar').waitFor();
   assert.deepEqual(erros, []);
+});
+
+test('lixeira na tela: lista, restaura idêntico e apaga de vez com confirmação, só pelo teclado', {
+  timeout: 60_000,
+}, async () => {
+  const arq = path.join(tmp, 'dados', 'projetos', 'p-lixeira.json');
+  const original = JSON.stringify({ ...novoProjeto('p-lixeira', new Date().toISOString()), nome: 'Projeto Lixo' });
+  await mkdir(path.dirname(arq), { recursive: true });
+  await writeFile(arq, original);
+  const { p, erros } = await pagina();
+  const tecla = async (nome: string | RegExp, k = 'Enter') => {
+    const b = p.getByRole('button', { name: nome });
+    await b.focus();
+    await b.press(k);
+  };
+  await tecla('Mover para a lixeira: Projeto Lixo');
+  const ver = p.locator('.lixeira summary');
+  await ver.waitFor();
+  await ver.focus();
+  await ver.press('Enter');
+  const item = p.locator('.lixeira li', { hasText: 'Projeto Lixo' });
+  await item.getByText(/^Excluído em \d{2}\/\d{2}\/\d{4}/).waitFor();
+  await axe(p, 'lixeira aberta');
+  await tecla(/^Restaurar Projeto Lixo/);
+  await item.waitFor({ state: 'detached' });
+  await p.getByRole('button', { name: 'Mover para a lixeira: Projeto Lixo' }).waitFor();
+  assert.equal(await readFile(arq, 'utf8'), original, 'volta idêntico');
+  await p.waitForFunction(() => document.activeElement?.id === 'titulo-lixeira');
+
+  await tecla('Mover para a lixeira: Projeto Lixo');
+  if (!(await p.locator('.lixeira details').evaluate((d) => (d as HTMLDetailsElement).open))) {
+    await ver.focus();
+    await ver.press('Enter');
+  }
+  await tecla(/^Apagar de vez Projeto Lixo/);
+  const janela = p.getByRole('dialog', { name: 'Apagar “Projeto Lixo” de vez?' });
+  await janela.waitFor();
+  await axe(p, 'confirmação de apagar');
+  await p.keyboard.press('Escape');
+  await janela.waitFor({ state: 'detached' });
+  await item.waitFor();
+  await tecla(/^Apagar de vez Projeto Lixo/);
+  const confirmar = janela.getByRole('button', { name: 'Apagar de vez' });
+  await confirmar.focus();
+  await confirmar.press('Enter');
+  await item.waitFor({ state: 'detached' });
+  await p.waitForFunction(() => document.activeElement?.id === 'titulo-lixeira');
+  const restos = await readdir(path.join(tmp, 'dados', 'lixeira'));
+  assert.ok(!restos.some((n) => n.startsWith('p-lixeira-')), 'arquivo apagado');
+  assert.deepEqual(erros, []);
+  await p.context().close();
 });
