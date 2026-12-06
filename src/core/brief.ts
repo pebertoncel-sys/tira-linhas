@@ -121,19 +121,19 @@ function acharAlertas(b: Brief): Alerta[] {
 
   if (/minimalist|discret|sobri[oa]/.test(tudo) && ousadia)
     contradiz(
-      'O briefing pede algo discreto e também ousado.',
+      'O pedido quer algo discreto e também ousado.',
       'Escolha onde ousar. Uma saída: letra forte com poucas cores.',
     );
   if (/tradicional|classic|antig/.test(tudo) && (b.tom.classico_atual >= 2 || /futurist|vanguarda/.test(tudo)))
-    contradiz('O briefing pede tradição e aparência futurista.', 'Decida o que o visitante deve sentir primeiro.');
+    contradiz('O pedido quer tradição e aparência futurista.', 'Decida o que o visitante deve sentir primeiro.');
   if (b.restricoes.semMovimento && /animac|animad|parallax|video de fundo/.test(tudo + refs))
-    contradiz('O briefing pede animação, mas “sem movimento” está marcado.', 'O protótipo seguirá “sem movimento”.');
+    contradiz('O pedido quer animação, mas “sem movimento” está marcado.', 'O protótipo seguirá “sem movimento”.');
   if (b.restricoes.paginaUnica && lerItens(b.conteudo).length > 6)
     contradiz('São mais de 6 ofertas para uma página só.', 'Agrupe as ofertas ou desmarque “página única”.');
   if (/(letra|fonte|texto)s? (bem )?pequen/.test(tudo) && b.restricoes.leituraReforcada)
-    contradiz('O briefing pede letras pequenas e leitura reforçada.', 'A leitura reforçada terá prioridade.');
+    contradiz('O pedido quer letras pequenas e leitura reforçada.', 'A leitura reforçada terá prioridade.');
   if (/barat|preco (baixo|popular)|economic/.test(tudo) && /luxo|exclusiv|alto padrao|premium/.test(tudo))
-    contradiz('O briefing fala em preço baixo e em luxo.', 'Escolha um dos dois como argumento principal.');
+    contradiz('O pedido fala em preço baixo e em luxo.', 'Escolha um dos dois como argumento principal.');
 
   const copia = `${refs} ${tudo}`.replace(/\b(sem|nao|nunca) (copiar|clonar|replicar)/g, '');
   if (/\b(copi(a|ar|e)\b|identic|clon(e|ar)\b|replicar|mesmo layout|igual (ao|a|o)\b|igualzinho)/.test(copia))
@@ -157,7 +157,7 @@ function acharAlertas(b: Brief): Alerta[] {
   )
     alertas.push({
       tipo: 'dados',
-      texto: 'O briefing cita dados reais ou um serviço externo.',
+      texto: 'O pedido cita dados reais ou um serviço externo.',
       sugestao:
         'O protótipo usa dados de exemplo e não se conecta a nada. Integrações ficam para depois, com autorização.',
     });
@@ -190,13 +190,13 @@ export function analisarBrief(b: Brief): AnaliseBrief {
     assumir(
       'setor',
       SETORES[efetivo.setor].nome,
-      s ? 'Deduzido das palavras do briefing.' : 'Não há pista suficiente.',
+      s ? 'Deduzido das palavras do pedido.' : 'Não há pista suficiente.',
     );
   }
   if (!b.objetivo) {
     const o = achar(`${b.oferta} ${b.metrica}`, PISTAS_OBJETIVO);
     efetivo.objetivo = o ?? OBJETIVO_POR_SETOR[efetivo.setor];
-    assumir('objetivo', OBJETIVOS[efetivo.objetivo], o ? 'Deduzido das palavras do briefing.' : 'Palpite pelo setor.');
+    assumir('objetivo', OBJETIVOS[efetivo.objetivo], o ? 'Deduzido das palavras do pedido.' : 'Palpite pelo setor.');
   }
   if (!b.oferta.trim() || temAfirmacao(b.oferta)) {
     efetivo.oferta = SETORES[efetivo.setor].oferta;

@@ -101,16 +101,16 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
   if (x.esquema !== 1) return falha('Este arquivo é de outra versão do Tira-linhas.');
   if (typeof x.id !== 'string' || !/^[a-z0-9-]{4,64}$/.test(x.id))
     return falha('O identificador do projeto é inválido.');
-  if (!obj(x.brief)) return falha('O briefing está ausente.');
+  if (!obj(x.brief)) return falha('O pedido está ausente.');
   for (const k of ['direcoes', 'salvas', 'versoes'] as const)
     if (!Array.isArray(x[k])) return falha(`A lista “${k}” está ausente.`);
   const vazio = briefVazio();
   const bruto = x.brief as Record<string, unknown>;
   for (const k of Object.keys(vazio) as (keyof Brief)[])
-    if (k in bruto && typeof bruto[k] !== typeof vazio[k]) return falha(`O campo “${k}” do briefing é inválido.`);
+    if (k in bruto && typeof bruto[k] !== typeof vazio[k]) return falha(`O campo “${k}” do pedido é inválido.`);
   const { tom, restricoes, referencias, setor, objetivo } = { ...vazio, ...bruto };
   if (!obj(tom) || !Object.keys(vazio.tom).every((k) => Number.isFinite((tom as Record<string, unknown>)[k])))
-    return falha('O tom do briefing é inválido.');
+    return falha('O tom do pedido é inválido.');
   if (!obj(restricoes) || typeof restricoes.tecnicas !== 'string') return falha('As restrições são inválidas.');
   if (
     !Array.isArray(referencias) ||

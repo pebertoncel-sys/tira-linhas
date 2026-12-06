@@ -32,6 +32,8 @@ Abra \`index.html\` no navegador. Não precisa instalar nada. Para testar com se
 | \`tokens.css\` | Cores, letras, tamanhos e espaços como variáveis |
 | \`tokens.json\` | Os mesmos valores no formato DTCG (o arquivo não foi testado em cada ferramenta) |
 | \`estilos.css\` | Componentes e composições; usa só os tokens |
+
+“Tokens” é o nome técnico das cores e medidas do site. Na tela do Tira-linhas eles aparecem como “cores e medidas”.
 | \`script.js\` | Formulário, busca e estados simulados |
 | \`fontes/\` | Fontes em WOFF2 e suas licenças OFL |
 

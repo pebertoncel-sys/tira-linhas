@@ -48,7 +48,7 @@ export function Entrega({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) {
   return (
     <div class="folha larga">
       <h1>Entrega</h1>
-      <p class="guia">O arquivo ZIP tem o site em HTML, CSS e JavaScript, as fontes, os tokens e um guia.</p>
+      <p class="guia">O arquivo ZIP tem o site em HTML, CSS e JavaScript, as fontes, as cores e medidas e um guia.</p>
       <div class="acoes">
         <button type="button" class="forte" disabled={estado === 'gerando'} onClick={() => void exportar()}>
           {estado === 'gerando' ? 'Gerando…' : 'Baixar site (.zip)'}
@@ -71,7 +71,7 @@ export function Entrega({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) {
           type="button"
           onClick={() => baixar(new Blob([tokensJson(d)], { type: 'application/json' }), 'tokens.json')}
         >
-          Baixar tokens (.json)
+          Baixar cores e medidas (.json)
         </button>
       </div>
       <p role="status">{estado === 'pronto' ? 'Arquivo gerado. Veja a pasta de downloads.' : ''}</p>
@@ -116,7 +116,7 @@ export function Entrega({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) {
         </table>
       </Rolavel>
       <details>
-        <summary>Ver tokens em CSS</summary>
+        <summary>Ver cores e medidas em CSS</summary>
         <pre>{tokensCss(d)}</pre>
       </details>
     </div>

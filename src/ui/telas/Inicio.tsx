@@ -36,7 +36,7 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
           <path d="M20 222H600" stroke-width="34" class="azul" />
         </svg>
         <div>
-          <h1>Do briefing ao site, traço por traço</h1>
+          <h1>Do pedido ao site, traço por traço</h1>
           <p class="guia">
             Compare direções visuais, monte um protótipo navegável e revise sites. Tudo fica neste computador.
           </p>

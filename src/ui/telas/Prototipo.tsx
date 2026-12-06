@@ -160,7 +160,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
                   );
                   if (s.desatualizada)
                     anunciar(
-                      `${NOMES_SECAO[s.tipo]} destravada. Texto atualizado pelo briefing. Desfazer está disponível.`,
+                      `${NOMES_SECAO[s.tipo]} destravada. Texto atualizado pelo pedido. Desfazer está disponível.`,
                     );
                 }}
                 mover={(n) => {
@@ -358,7 +358,7 @@ function EditorSecao(p: {
           <span class="ajuda">
             {VARIANTES[s.tipo][s.variante]}
             {s.travada && ', travada'}
-            {s.desatualizada && ', com texto do briefing antigo'}
+            {s.desatualizada && ', com texto do pedido antigo'}
             {s.oculta && ', oculta'}
             {s.exemplo && ', com texto de exemplo'}
           </span>
@@ -426,7 +426,7 @@ function EditorSecao(p: {
         />
         {s.desatualizada && (
           <p class="ajuda">
-            O briefing mudou depois que você travou. Ao destravar, o texto será atualizado. Para manter este texto,
+            O pedido mudou depois que você travou. Ao destravar, o texto será atualizado. Para manter este texto,
             deixe travada ou edite antes.
           </p>
         )}

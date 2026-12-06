@@ -46,6 +46,17 @@ async function axe(p: Page, onde: string) {
   assert.deepEqual(v, [], `axe em ${onde}`);
 }
 
+/** Jargão que não deve aparecer na tela, nem em rótulos para leitor de tela. */
+async function semJargao(p: Page, onde: string) {
+  const achados = await p.evaluate(() => {
+    const textos = [document.body.innerText];
+    for (const el of document.querySelectorAll('[aria-label], [title], [placeholder], [alt]'))
+      for (const a of ['aria-label', 'title', 'placeholder', 'alt']) textos.push(el.getAttribute(a) ?? '');
+    return textos.join('\n').match(/\b(briefing|tokens?)\b/gi) ?? [];
+  });
+  assert.deepEqual(achados, [], `jargão em ${onde}`);
+}
+
 const semRolagem = async (p: Page, onde: string) =>
   assert.ok(
     await p.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1),
@@ -282,10 +293,12 @@ for (const [l, a] of [
   test(`telas da aplicação em ${l}px: sem rolagem lateral e sem falha do axe`, { timeout: 90_000 }, async () => {
     const { p, erros } = await pagina(l, a);
     await semRolagem(p, 'início');
+    await semJargao(p, 'início');
     await ateDirecoes(p);
-    await p.getByRole('button', { name: 'Briefing' }).click();
+    await p.getByRole('button', { name: 'Pedido' }).click();
     await semRolagem(p, 'briefing');
     await axe(p, 'briefing');
+    await semJargao(p, 'pedido');
     await foto(p, `02-briefing-${l}`);
     for (const t of ['Direções', 'Protótipo', 'Revisão', 'Entrega']) {
       if (t === 'Protótipo') {
@@ -297,6 +310,7 @@ for (const [l, a] of [
       } else await p.getByRole('button', { name: t, exact: true }).click();
       await semRolagem(p, t);
       await axe(p, t);
+      await semJargao(p, t);
       await foto(p, `tela-${t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()}-${l}`);
     }
     assert.deepEqual(erros, []);
@@ -355,11 +369,11 @@ test('foco e retorno: janela, item removido, lixeira; cópia não apaga a outra 
   await p.getByText('Combinação guardada').waitFor();
   assert.ok(await combinar.evaluate((e) => e === document.activeElement), 'foco volta após guardar');
   // Briefing novo avisa que as direções são antigas
-  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByRole('button', { name: 'Pedido' }).click();
   await p.getByLabel('Setor').selectOption('saude');
   await p.getByRole('button', { name: 'Ver direções' }).click();
   await p.getByRole('button', { name: 'Atualizar direções' }).click();
-  await p.getByText('O briefing mudou desde').waitFor({ state: 'detached' });
+  await p.getByText('O pedido mudou desde').waitFor({ state: 'detached' });
   await p
     .getByRole('button', { name: /^Usar esta: / })
     .first()
@@ -384,11 +398,11 @@ test('foco e retorno: janela, item removido, lixeira; cópia não apaga a outra 
   const q = await p.context().newPage();
   await q.goto(app.url);
   await q.getByRole('button', { name: /^Foco/ }).click();
-  await q.getByRole('button', { name: 'Briefing' }).click();
+  await q.getByRole('button', { name: 'Pedido' }).click();
   const gravou = q.waitForResponse((r) => r.request().method() === 'PUT');
   await q.getByLabel('Contato', { exact: true }).fill('janela B');
   await gravou;
-  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByRole('button', { name: 'Pedido' }).click();
   await p.getByLabel('Contato', { exact: true }).fill('janela A');
   await p.getByRole('button', { name: 'Salvar como cópia' }).click();
   await p.getByText('Salvo', { exact: true }).waitFor();
@@ -447,16 +461,16 @@ test('destravar pelo teclado atualiza o nome antigo, avisa e pode ser desfeito',
   const trava = () => item().getByLabel(/^Travar/);
   await item().locator('summary').press('Enter');
   await trava().press('Space');
-  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByRole('button', { name: 'Pedido' }).click();
   await p.getByLabel('Nome', { exact: true }).fill('Forno Novo');
   await p.getByRole('button', { name: 'Protótipo' }).click();
-  await item().locator('summary', { hasText: 'texto do briefing antigo' }).press('Enter');
+  await item().locator('summary', { hasText: 'texto do pedido antigo' }).press('Enter');
   assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Padaria Aurora');
   await axe(p, 'seção com texto antigo');
   await trava().press('Space');
   assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Forno Novo');
   assert.ok(await trava().evaluate((x) => x === document.activeElement), 'o foco fica na caixa');
-  await p.getByText('Texto atualizado pelo briefing').waitFor({ state: 'attached' });
+  await p.getByText('Texto atualizado pelo pedido').waitFor({ state: 'attached' });
   await previa(p).getByRole('heading', { name: 'Sobre Forno Novo' }).first().waitFor();
   await p.getByRole('button', { name: 'Desfazer' }).click();
   assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Padaria Aurora');
@@ -475,7 +489,7 @@ test('nome antigo no texto editado: lista, troca um, troca todos e desfaz', { ti
     p.locator('.secao-item').filter({ has: p.locator('summary strong', { hasText: /^Chamada final$/ }) });
   await item().locator('summary').click();
   await item().getByLabel('Texto').fill('Na Padaria Aurora o pão sai às 7h. A PADARIA AURORA fecha às 19h.');
-  await p.getByRole('button', { name: 'Briefing' }).click();
+  await p.getByRole('button', { name: 'Pedido' }).click();
   await p.getByLabel('Nome', { exact: true }).fill('Forno Novo');
   await p.getByRole('button', { name: 'Protótipo' }).click();
   const aviso = p.locator('.aviso', { hasText: 'O nome mudou para “Forno Novo”' });
