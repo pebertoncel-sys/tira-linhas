@@ -18,7 +18,7 @@
     "pretest": "vite build --logLevel warn",
     "pretest:e2e": "vite build --logLevel warn",
     "test": "node --test tests/unit/*.test.ts",
-    "test:e2e": "vite build --logLevel warn && node --test --test-concurrency=1 tests/e2e/*.test.ts",
+    "test:e2e": "vite build --logLevel warn && node tests/e2e/conferir-navegador.ts && node --test --test-concurrency=1 tests/e2e/*.test.ts",
     "audit": "node server/cli.ts"
   },
   "dependencies": {
