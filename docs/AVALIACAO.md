@@ -1,6 +1,6 @@
 # Avaliação
 
-Executado em 2026-12-03 e repetido em 2026-12-04, no Windows 11, com Node 26.13.1 e Chrome.
+Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, com Node 26.13.1, Chrome e Edge.
 
 ## Verificações
 
@@ -8,11 +8,11 @@ Executado em 2026-12-03 e repetido em 2026-12-04, no Windows 11, com Node 26.13.
 | ---------------------------------------------------- | ---------------------------------------------------- |
 | `npm ci` em cópia nova                               | Passou; 0 vulnerabilidades conhecidas no `npm audit` |
 | `npm run format`                                     | Passou                                               |
-| `npm run lint`                                       | Passou                                               |
+| `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
 | `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 70 de 70                                             |
+| `npm test`                                           | 84 de 84                                             |
 | `npm run build`                                      | Passou                                               |
-| `npm run test:e2e`                                   | 25 de 25 no Chrome; no Edge, 24 de 24 antes          |
+| `npm run test:e2e`                                   | 28 de 28 no Chrome 158 e no Edge 158                 |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
 | Servidor em porta própria                            | Tela: 200. API sem código: 403                       |
 
@@ -43,6 +43,22 @@ Executado no Windows 11, Node 26.13.1, Chrome. Edge não foi repetido nesta roda
 - Teste novo: axe (WCAG 2.2 AA e boas práticas) nas quatro páginas internas das sete composições, em 320 e 1280px, e nenhum controle fora da tela. Achou contraste baixo na marca de exemplo do Cartaz, criada nesta mudança; corrigido.
 - Vi as capturas de 375px de Cartaz (contato), Índice (ofertas) e Mapa (contato). As outras 32 foram geradas e não vistas uma a uma.
 - Medida geométrica não prova que pessoas percebem a diferença. Falta o roteiro com pessoas.
+
+## Mudança de 2026-12-05: tarefas A a G
+
+Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158.0.4370.61.
+
+- Linha de base, antes de mudar: `npm ci` com 117 pacotes; typecheck sem erro; 70 de 70; 25 de 25 no Chrome.
+- Edge: 25 de 25 em 2026-12-05, antes das mudanças. A falha de 2026-12-04 não se repetiu. A causa provável, a atualização do Edge instalada nesse dia, não foi provada.
+- `npm run format` e `npm run lint` não rodaram. O Controle Inteligente de Aplicativos do Windows bloqueia o `biome.exe` instalado pelo `npm ci`, que não tem assinatura (`spawnSync … UNKNOWN`). Não mexi na configuração de segurança. A formatação foi feita à mão, seguindo o `biome.json`. Falta rodar o Biome numa máquina sem esse bloqueio.
+- A, nome antigo da marca: o Protótipo lista onde o nome antigo ainda aparece, com seção, campo e página. Dá para trocar um por um ou todos, ou manter; tudo se desfaz. Três testes de unidade: maiúscula, acento (inclusive decomposto), palavra inteira, meio de frase, projeto salvo e reaberto, projeto antigo sem o campo. Um teste no navegador.
+- B, jargão: “Briefing” virou “Pedido” e “tokens” virou “cores e medidas” na tela. O teste das telas em 360, 768 e 1366px procura os termos no texto visível e nos rótulos. Alternativa não usada: “Sua ideia”.
+- C, lixeira: lista com a data da exclusão, Restaurar e Apagar de vez com janela de confirmação. Três testes de servidor: volta byte a byte, apagar sem `confirmo: true` é recusado, item fora do padrão é recusado, não passa por cima de projeto existente. Um teste no navegador, só com teclado e axe. O axe achou um rótulo que não continha o texto visível em “Mover para a lixeira”, falha que já existia; corrigido.
+- D, imagens próprias: seis testes de unidade e dois de servidor. Cobrem tipo pelo conteúdo, extensão falsa, SVG com script, evento, link externo, conteúdo embutido e ENTITY, alt obrigatório, decorativa com `alt=""`, alt hostil escapado, créditos e projeto com imagem inválida. Um teste no navegador cobre envio, recusa, prévia e ZIP com `CREDITOS-IMAGENS.md`. Achado no caminho e corrigido: a prévia não se atualizava quando só as imagens mudavam.
+- E, revisão visual: na seção seguinte.
+- F, Firefox e Linux: não executado. Não há Firefox nesta máquina nem o Firefox do Playwright (`ms-playwright` não existe). O WSL só tem a distribuição interna do Docker Desktop. Rodar exigiria baixar o Firefox do Playwright ou uma imagem Linux, e isso não foi autorizado. O código ficou pronto: `TL_NAVEGADOR=firefox`. Sem o navegador, a suíte para com “o Firefox do Playwright não abriu: Executable doesn't exist…”.
+- G, falha do navegador: `tests/e2e/conferir-navegador.ts` roda antes da suíte. Com `TL_NAVEGADOR=nao-existe`, sai em cerca de 6 s, com código 1 e uma única mensagem, depois de tentar duas vezes com 4 s de intervalo. Quando abre, mostra o navegador e a versão.
+- Depois: typecheck sem erro; build passou; 84 de 84; 28 de 28 no Chrome; 28 de 28 no Edge.
 
 ## Revisão visual de 2026-12-05
 
@@ -97,7 +113,8 @@ Os casos 14 a 16 vieram da revisão adversarial.
 ## Não executado
 
 - Pessoas reais, leitor de tela e tecnologia assistiva.
-- Firefox, Safari, macOS, Linux e celular físico. O zoom foi simulado pelo tamanho da tela.
+- Firefox, Safari, macOS, Linux e celular físico. O zoom foi simulado pelo tamanho da tela. Em 2026-12-05, Firefox e Linux não estavam disponíveis sem baixar algo (ver tarefa F).
+- `npm run format` e `npm run lint` em 2026-12-05: bloqueados pelo Windows nesta máquina.
 - `tokens.json` em ferramentas externas.
 - Carga alta, uso longo e site com milhares de páginas.
 - Nova nota de design depois das correções.

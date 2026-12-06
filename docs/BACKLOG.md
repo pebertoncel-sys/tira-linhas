@@ -6,19 +6,21 @@ Ordem por risco e valor. Opinião nossa, ainda sem retorno de usuários.
 
 1. Teste com pessoas: donos de negócio, freelancers e quem usa leitor de tela e teclado. Roteiro pronto em [ROTEIRO-TESTE.md](ROTEIRO-TESTE.md); ninguém testou ainda.
 2. Leitor de tela real (NVDA, VoiceOver).
-3. Firefox, Safari, macOS e Linux.
+3. Firefox, Safari, macOS e Linux. `TL_NAVEGADOR=firefox` já existe; falta o navegador instalado e uma máquina Linux.
 4. Nova avaliação de design por alguém de fora.
 
 ## P1
 
 5. Mais composições e mais variação dentro de cada uma. As páginas internas seguem a composição no computador e no celular, pela medida geométrica; falta ver se pessoas percebem.
-6. Imagens da própria pessoa, com campo de licença e texto alternativo.
-7. Texto que a pessoa editou pode citar o nome antigo da marca: o programa não troca e ainda não avisa. O texto automático já se atualiza ao destravar.
-8. Revisar JSX, Vue e SCSS.
-9. Lixeira com lista na tela. Hoje só há Desfazer logo após remover.
-10. Testar `tokens.json` em Style Dictionary e Figma.
-11. Lista segura de arquivos com mudanças no Git, sem rodar filtros.
-12. Remover jargão restante: “Briefing”, “tokens”.
+6. Revisar JSX, Vue e SCSS.
+7. Testar `tokens.json` em Style Dictionary e Figma.
+8. Lista segura de arquivos com mudanças no Git, sem rodar filtros.
+9. Rodar `npm run format` e `npm run lint` numa máquina onde o Windows não bloqueie o `biome.exe`. As mudanças de 2026-12-05 foram formatadas à mão.
+10. Imagens: apagar do disco as que nenhum projeto usa (hoje “Remover” só tira do projeto, para o Desfazer funcionar), ajustar o enquadramento e aceitar SVG limpo em vez de recusar.
+11. Nome antigo: se o nome mudar duas vezes sem a pessoa resolver o aviso, só o primeiro nome é procurado.
+12. Achados leves da revisão visual de 2026-12-05: Coluna em 768px, cartões apertados no Índice, no Mapa e na Vitrine, e desenho liso no Balcão. Confirmar se as miniaturas em branco em `03-direcoes` são só da captura.
+
+Feito em 2026-12-05: aviso do nome antigo, lixeira com lista, imagens próprias, jargão fora da tela.
 
 ## P2
 
