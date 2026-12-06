@@ -157,7 +157,7 @@ test('páginas internas: axe sem violação e controles dentro da tela, em toda 
     await mkdir(pasta, { recursive: true });
     for (const [n, t] of Object.entries(gerarArquivos(e, d, montarSite(e, d, null, false))))
       await writeFile(path.join(pasta, n), t);
-    for (const tela of [320, 1280]) {
+    for (const tela of [320, 768, 1280]) {
       await p.setViewportSize({ width: tela, height: 800 });
       for (const pagina of PAGINAS.slice(1)) {
         await p.goto(`file:///${path.join(pasta, pagina).replaceAll(path.sep, '/')}`);
@@ -171,7 +171,7 @@ test('páginas internas: axe sem violação e controles dentro da tela, em toda 
         achados.push(...v.map((x) => `${partido} ${pagina} ${tela}px ${x}`));
         // Todo controle do conteúdo cabe na largura da tela.
         const fora: string[] = await p.evaluate(() =>
-          [...document.querySelectorAll('main :is(a, button, input, textarea, select)')]
+          [...document.querySelectorAll('main :is(h1, a, button, input, textarea, select)')]
             .filter((x) => {
               const r = x.getBoundingClientRect();
               return r.width > 0 && (r.left < 0 || r.right > innerWidth);
@@ -179,11 +179,12 @@ test('páginas internas: axe sem violação e controles dentro da tela, em toda 
             .map((x) => x.outerHTML.slice(0, 60)),
         );
         achados.push(...fora.map((x) => `${partido} ${pagina} ${tela}px fora da tela: ${x}`));
-        if (tela === 320) {
-          await p.setViewportSize({ width: 375, height: 800 });
-          await foto(p, `interna-${partido}-${pagina.replace('.html', '')}-375`, true);
-          await p.setViewportSize({ width: 320, height: 800 });
+        // Capturas para a revisão visual, nas quatro larguras do teste de distinção.
+        for (const l of tela === 320 ? [320, 375] : [tela]) {
+          await p.setViewportSize({ width: l, height: 800 });
+          await foto(p, `interna-${partido}-${pagina.replace('.html', '')}-${l}`, true);
         }
+        await p.setViewportSize({ width: tela, height: 800 });
       }
     }
   }
