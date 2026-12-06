@@ -332,3 +332,56 @@ test('lixeira: restaurar não passa por cima de projeto com o mesmo identificado
   assert.equal((await post('lixeira/restaurar', { item: x.item })).status, 409);
   assert.equal((await pedir('GET', '/api/projetos/p-dupla')).corpo.nome, 'Outro');
 });
+
+test('imagens: envio guarda só no disco local, entra na prévia e no ZIP com créditos', async () => {
+  const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 1, 2, 3]);
+  const r = await post('imagens', { nome: 'forno.png', dados: png.toString('base64') });
+  assert.equal(r.status, 200);
+  assert.match(r.corpo.arquivo, /^[a-f0-9]{32}\.png$/);
+  assert.deepEqual(await readFile(path.join(tmp, 'dados', 'imagens', r.corpo.arquivo)), png);
+  // Mesmo conteúdo, mesmo arquivo.
+  const deNovo = await post('imagens', { nome: 'outro.png', dados: png.toString('base64') });
+  assert.equal(deNovo.corpo.arquivo, r.corpo.arquivo);
+
+  const p = projeto();
+  p.imagens = [
+    {
+      id: 'img-forno',
+      arquivo: r.corpo.arquivo,
+      tipo: 'png',
+      nome: 'forno.png',
+      alt: 'Forno aceso',
+      decorativa: false,
+      licenca: '',
+      lugar: 'oferta-1',
+    },
+  ];
+  const pv = (await post('previa', { projeto: p })).corpo;
+  const pg = await pedir('GET', 'oferta-1.html', undefined, {}, pv.base);
+  assert.ok(pg.corpo.includes(`imagens/${r.corpo.arquivo}`));
+  assert.deepEqual((await pedir('GET', `imagens/${r.corpo.arquivo}`, undefined, {}, pv.base)).bruto, png);
+  assert.equal((await pedir('GET', 'imagens/../projetos/p-teste.json', undefined, {}, pv.base)).status, 404);
+
+  const z = unzipSync(new Uint8Array((await post('exportar', { projeto: p })).bruto));
+  assert.deepEqual(Buffer.from(z[`imagens/${r.corpo.arquivo}`]!), png);
+  const creditos = new TextDecoder().decode(z['CREDITOS-IMAGENS.md']);
+  assert.match(creditos, /forno\.png/);
+  assert.match(creditos, /NÃO INFORMADA/);
+});
+
+test('imagens: recusa tipo falso, SVG com script e envio corrompido', async () => {
+  const b64 = (t: string) => Buffer.from(t).toString('base64');
+  const falso = await post('imagens', { nome: 'foto.png', dados: b64('<html>não é imagem</html>') });
+  assert.equal(falso.status, 415);
+  assert.match(falso.corpo.erro, /não é uma imagem/);
+  const jpg = Buffer.from([0xff, 0xd8, 0xff, 1]).toString('base64');
+  const jpgComoPng = await post('imagens', { nome: 'foto.png', dados: jpg });
+  assert.equal(jpgComoPng.status, 415);
+  const script = await post('imagens', { nome: 'a.svg', dados: b64('<svg><script>alert(1)</script></svg>') });
+  assert.equal(script.status, 415);
+  assert.match(script.corpo.erro, /script/);
+  assert.equal((await post('imagens', { nome: 'a.png', dados: '%%%' })).status, 400);
+  assert.equal((await post('imagens', { nome: 'a.png' })).status, 400);
+  const guardadas = await readdir(path.join(tmp, 'dados', 'imagens'));
+  assert.ok(guardadas.every((n) => n.endsWith('.png')), 'nada recusado foi gravado');
+});

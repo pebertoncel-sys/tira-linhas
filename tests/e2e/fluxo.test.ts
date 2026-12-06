@@ -564,3 +564,69 @@ test('lixeira na tela: lista, restaura idêntico e apaga de vez com confirmaçã
   assert.deepEqual(erros, []);
   await p.context().close();
 });
+
+test('imagens próprias: envio, texto alternativo, uso na prévia, ZIP com créditos e recusas', {
+  timeout: 90_000,
+}, async () => {
+  const { p, erros } = await pagina();
+  await ateDirecoes(p);
+  await p
+    .getByRole('button', { name: /^Usar esta: / })
+    .first()
+    .click();
+  await p.getByRole('heading', { name: 'Protótipo' }).waitFor();
+  await p.getByRole('button', { name: /^Imagens/ }).click();
+  const arquivo = p.locator('.imagens input[type=file]');
+  // PNG de 1x1 pixel, válido.
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  await arquivo.setInputFiles({ name: 'falso.png', mimeType: 'image/png', buffer: Buffer.from('<html>oi</html>') });
+  await p.getByText('A imagem não foi aceita.').waitFor();
+  await p.getByText(/não é uma imagem conhecida/).waitFor();
+  await arquivo.setInputFiles({
+    name: 'perigo.svg',
+    mimeType: 'image/svg+xml',
+    buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
+  });
+  await p.getByText(/O SVG tem script/).waitFor();
+  await arquivo.setInputFiles({ name: 'forno.png', mimeType: 'image/png', buffer: png });
+  const item = p.locator('.imagem-item', { hasText: 'forno.png' });
+  await item.waitFor();
+  await item.getByText('Sem texto alternativo, a imagem não entra no site.').waitFor();
+  await item.getByText('A licença está em branco.', { exact: false }).waitFor();
+  await axe(p, 'aba de imagens');
+  await item.getByLabel('Onde entra').selectOption('oferta-1');
+  await item.getByLabel('Texto alternativo (obrigatório)').fill('Forno de lenha aceso');
+  await item.getByText('Sem texto alternativo').waitFor({ state: 'detached' });
+  await p.getByLabel('Página').selectOption('oferta-1.html');
+  const foto1 = previa(p).locator('img[alt="Forno de lenha aceso"]');
+  await foto1.waitFor({ state: 'attached' });
+  await foto1.evaluate((i) => i.scrollIntoView());
+  await previa(p)
+    .locator('img[alt="Forno de lenha aceso"]')
+    .evaluate((i) => new Promise((ok) => ((i as HTMLImageElement).complete ? ok(0) : i.addEventListener('load', ok))));
+  assert.equal(await foto1.evaluate((i) => (i as HTMLImageElement).naturalWidth), 1, 'a imagem carregou na prévia');
+
+  await p.getByRole('button', { name: 'Entrega', exact: true }).click();
+  await p.getByText('A imagem “forno.png” está sem licença informada.').waitFor();
+  const [d] = await Promise.all([
+    p.waitForEvent('download'),
+    p.getByRole('button', { name: 'Baixar site (.zip)' }).click(),
+  ]);
+  const z = unzipSync(new Uint8Array(await readFile((await d.path())!)));
+  const nome = Object.keys(z).find((n) => /^imagens\/[a-f0-9]{32}\.png$/.test(n));
+  assert.ok(nome, 'imagem no ZIP');
+  assert.deepEqual(Buffer.from(z[nome]!), png);
+  assert.match(new TextDecoder().decode(z['CREDITOS-IMAGENS.md']), /forno\.png.*NÃO INFORMADA/);
+  assert.match(
+    new TextDecoder().decode(z['oferta-1.html']),
+    /<img src="imagens\/[a-f0-9]{32}\.png" alt="Forno de lenha aceso"/,
+  );
+  assert.deepEqual(
+    erros.filter((e) => !/415/.test(e)),
+    [],
+  );
+  await p.context().close();
+});

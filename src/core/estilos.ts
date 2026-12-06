@@ -15,6 +15,7 @@ h2 + p { margin-top: var(--esp-3); }
 h3 + p { margin-top: var(--esp-2); }
 a { color: var(--cor-acao); text-underline-offset: .2em; }
 svg.arte { display: block; width: 100%; height: 100%; }
+.propria img { display: block; width: 100%; height: 100%; object-fit: cover; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 main:focus { outline: none; }
 .pular { position: absolute; left: -999px; top: 0; z-index: 9; background: var(--cor-texto); color: var(--cor-fundo); padding: var(--esp-3) var(--esp-4); }

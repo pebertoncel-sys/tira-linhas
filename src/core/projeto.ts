@@ -1,11 +1,12 @@
 import { analisarBrief, briefVazio, OBJETIVOS } from './brief.ts';
 import { PARTIDOS } from './direcoes.ts';
 import { PARES } from './fontes.ts';
+import { imagemOk, MAX_IMAGENS } from './imagens.ts';
 import { acharNomeAntigo, type Ocorrencia, trocarNomeAntigo } from './marca.ts';
 import { gerarPaleta, NOMES_COR } from './paleta.ts';
 import { SETORES } from './setores.ts';
 import { atualizarConteudo, montarSite, VARIANTES } from './site.ts';
-import type { Brief, Direcao, Projeto, Versao } from './tipos.ts';
+import type { Brief, Direcao, Imagem, Projeto, Versao } from './tipos.ts';
 
 export function novoProjeto(id: string, agora: string): Projeto {
   return {
@@ -167,6 +168,8 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
   if (x.site && !siteOk(x.site)) return falha('O protótipo do arquivo é inválido.');
   if (!(x.versoes as unknown[]).every((v) => obj(v) && direcaoOk(v.direcao) && siteOk(v.site)))
     return falha('Uma versão do arquivo é inválida.');
+  const imagensOk = Array.isArray(x.imagens) && x.imagens.length <= MAX_IMAGENS && x.imagens.every(imagemOk);
+  if (x.imagens !== undefined && !imagensOk) return falha('A lista de imagens do arquivo é inválida.');
   const brief = { ...vazio, ...bruto } as Brief;
   return {
     ok: true,
@@ -184,6 +187,7 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
       versoes: x.versoes as Versao[],
       semente: Number(x.semente) || 0,
       ...(typeof x.marcaNoTexto === 'string' ? { marcaNoTexto: x.marcaNoTexto } : {}),
+      ...(Array.isArray(x.imagens) ? { imagens: x.imagens as Imagem[] } : {}),
     },
   };
 }

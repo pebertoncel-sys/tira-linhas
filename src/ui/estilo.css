@@ -216,6 +216,15 @@ button,
   cursor: pointer;
 }
 button:hover:not(:disabled),
+.botao-arquivo.ocupado {
+  opacity: 0.7;
+}
+.imagens .botao-arquivo {
+  margin-bottom: var(--e3);
+}
+.imagem-item legend {
+  overflow-wrap: anywhere;
+}
 .botao-arquivo:hover {
   background: var(--guia-clara);
 }

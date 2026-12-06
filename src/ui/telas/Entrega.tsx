@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import { analisarBrief } from '../../core/brief.ts';
 import { documentoEntrega } from '../../core/entrega.ts';
 import { acharPar } from '../../core/fontes.ts';
+import { imagemUsada } from '../../core/imagens.ts';
 import { medirPaleta } from '../../core/paleta.ts';
 import { tokensCss, tokensJson } from '../../core/tokens.ts';
 import { api } from '../api.ts';
@@ -87,6 +88,9 @@ export function Entrega({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) {
           {a.materiais.map((m) => (
             <li key={m}>{m}</li>
           ))}
+          {(p.imagens ?? []).filter(imagemUsada).map((i) =>
+            i.licenca.trim() ? null : <li key={i.id}>A imagem “{i.nome}” está sem licença informada.</li>,
+          )}
           <li>O formulário do protótipo não envia nada.</li>
           <li>Teste com teclado, leitor de tela e pessoas.</li>
         </ul>

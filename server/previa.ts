@@ -4,6 +4,7 @@ import { createServer, type Server } from 'node:http';
 import path from 'node:path';
 import { FONTES } from '../src/core/fontes.ts';
 import { caminhoSeguro, ErroUsuario, RAIZ } from './caminhos.ts';
+import { lerImagem } from './imagens.ts';
 
 export const TIPOS: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
@@ -28,6 +29,7 @@ export const TIPOS: Record<string, string> = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
+/** Na prévia do protótipo, imagens/… vem da pasta de imagens guardadas. */
 type Origem = { memoria: Record<string, string> } | { raiz: string };
 const vivas = new Map<string, Origem>();
 
@@ -45,6 +47,7 @@ export const lerFonte = (pacote: string, arquivo: string) =>
 async function ler(o: Origem, rel: string): Promise<Buffer> {
   if ('raiz' in o) return readFile(await caminhoSeguro(o.raiz, rel));
   if (Object.hasOwn(o.memoria, rel)) return Buffer.from(o.memoria[rel] as string);
+  if (rel.startsWith('imagens/')) return lerImagem(rel.slice('imagens/'.length));
   const f = Object.values(FONTES).find((x) => rel === `fontes/${x.arquivo}`);
   if (f) return lerFonte(f.pacote, `files/${f.arquivo}`);
   throw new ErroUsuario('Arquivo não encontrado.', 404);

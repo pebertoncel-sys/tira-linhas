@@ -174,8 +174,25 @@ export interface Projeto {
   site: Site | null;
   versoes: Versao[];
   semente: number;
+  /** Imagens da própria pessoa. O arquivo fica em dados/imagens; aqui só os dados. */
+  imagens?: Imagem[];
   /** Nome da marca que o texto do protótipo usa. Se o nome mudar, o programa procura o antigo. */
   marcaNoTexto?: string;
+}
+
+export interface Imagem {
+  id: string;
+  /** Nome guardado: resumo do conteúdo e extensão. */
+  arquivo: string;
+  tipo: 'png' | 'jpg' | 'webp' | 'svg';
+  /** Nome original, só para a pessoa reconhecer. */
+  nome: string;
+  alt: string;
+  /** Enfeite: entra com alt vazio. */
+  decorativa: boolean;
+  licenca: string;
+  /** abertura, sobre, oferta-N ou nenhum. */
+  lugar: string;
 }
 
 export type Arquivos = Record<string, string>;

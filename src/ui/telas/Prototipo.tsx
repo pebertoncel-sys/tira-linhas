@@ -17,6 +17,7 @@ import { Aviso, Campo, Escolha, Janela, Marcar, Quadro, Rolavel } from '../comum
 import { agora, type Estado, novoId } from '../estado.ts';
 import { anunciar } from '../foco.ts';
 import { Ajustar } from './Direcoes.tsx';
+import { Imagens } from './Imagens.tsx';
 
 const LARGURAS: [number, string, number][] = [
   [375, 'Celular', 720],
@@ -40,7 +41,7 @@ function usePrevia(p: Projeto) {
   const [r, setR] = useState<{ base: string; paginas: string[] } | null>(null);
   const [erro, setErro] = useState('');
   const [tentativa, setTentativa] = useState(0);
-  const chave = JSON.stringify([p.escolhida, p.site, p.brief]);
+  const chave = JSON.stringify([p.escolhida, p.site, p.brief, p.imagens]);
   useEffect(() => {
     let vivo = true;
     const t = setTimeout(
@@ -70,7 +71,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
   const [vista, setVista] = useState<'previa' | 'edicao'>('previa');
   const [pagina, setPagina] = useState('index.html');
   const [destino, setDestino] = useState('index.html');
-  const [aba, setAba] = useState<'secoes' | 'sugestoes' | 'versoes'>('secoes');
+  const [aba, setAba] = useState<'secoes' | 'imagens' | 'sugestoes' | 'versoes'>('secoes');
   const [ajustando, setAjustando] = useState(false);
   const quadro = useRef<HTMLIFrameElement | null>(null);
 
@@ -103,6 +104,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
   const existe = r?.paginas.includes(destino) ? destino : 'index.html';
   const abas: [typeof aba, string][] = [
     ['secoes', 'Seções'],
+    ['imagens', `Imagens (${p.imagens?.length ?? 0})`],
     ['sugestoes', `Sugestões (${sugestoes.length})`],
     ['versoes', `Versões (${p.versoes.length})`],
   ];
@@ -204,6 +206,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
             })}
           </ul>
         )}
+        {aba === 'imagens' && <Imagens e={e} />}
         {aba === 'versoes' && <Versoes e={e} />}
       </div>
 

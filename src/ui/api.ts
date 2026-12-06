@@ -1,5 +1,5 @@
 import type { LinhaDif } from '../audit/estatico.ts';
-import type { Achado, Projeto } from '../core/tipos.ts';
+import type { Achado, Imagem, Projeto } from '../core/tipos.ts';
 
 const meta = (n: string) => document.querySelector<HTMLMetaElement>(`meta[name="${n}"]`)?.content ?? '';
 const TOKEN = meta('tl-token');
@@ -64,6 +64,8 @@ export const api = {
   gravar: (p: Projeto) => json<Projeto>('PUT', `projetos/${p.id}`, p),
   lixeira: (id: string) => json<{ ok: true }>('DELETE', `projetos/${id}`),
   tirarDaLixeira: (id: string) => json<{ ok: true }>('POST', 'projetos/restaurar', { id }),
+  enviarImagem: (nome: string, dados: string) =>
+    json<{ arquivo: string; tipo: Imagem['tipo'] }>('POST', 'imagens', { nome, dados }),
   verLixeira: () => json<NaLixeira[]>('GET', 'lixeira'),
   restaurarItem: (item: string) => json<{ ok: true }>('POST', 'lixeira/restaurar', { item }),
   apagarDeVez: (item: string) => json<{ ok: true }>('POST', 'lixeira/apagar', { item, confirmo: true }),

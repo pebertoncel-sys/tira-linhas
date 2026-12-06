@@ -10,6 +10,7 @@ import { conferirProjeto } from '../src/core/projeto.ts';
 import type { Projeto } from '../src/core/tipos.ts';
 import { caminhoSeguro, ErroUsuario, impressao, RAIZ } from './caminhos.ts';
 import { exportarZip } from './exportar.ts';
+import { guardarImagem } from './imagens.ts';
 import { abrirPasta, desfazerCorrecao, fazerCorrecao, revisarPasta, type Sessao, verCorrecao } from './pasta.ts';
 import { criarServidorPrevia, registrarPrevia, TIPOS } from './previa.ts';
 import {
@@ -101,6 +102,8 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
       case 'projetos/restaurar':
         await tirarDaLixeira(texto(c.id, 'projeto'));
         return { ok: true };
+      case 'imagens':
+        return guardarImagem(texto(c.nome, 'nome do arquivo'), texto(c.dados, 'conteúdo da imagem'));
       case 'lixeira/restaurar':
         await restaurarDaLixeira(texto(c.item, 'item'));
         return { ok: true };
@@ -110,7 +113,7 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
       case 'previa': {
         const p = projetoDe(c.projeto);
         if (!p.escolhida || !p.site) throw new ErroUsuario('Escolha uma direção para gerar a prévia.');
-        const memoria = gerarArquivos(analisarBrief(p.brief).efetivo, p.escolhida, p.site);
+        const memoria = gerarArquivos(analisarBrief(p.brief).efetivo, p.escolhida, p.site, p.imagens ?? []);
         const paginas = Object.keys(memoria).filter((k) => k.endsWith('.html'));
         return { base: `${base}/${registrarPrevia({ memoria })}/`, paginas };
       }
