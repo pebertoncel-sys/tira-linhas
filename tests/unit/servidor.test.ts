@@ -291,6 +291,75 @@ test('revisão de código colado: sem correção em arquivo', async () => {
   assert.equal((await post('revisar/html', { html: '  ' })).status, 400);
 });
 
+// Código colado do tamanho máximo, determinístico: cerca de 5,5 milhões de caracteres (o corpo JSON fica abaixo de 6 MB).
+const BLOCO_COLADO = '<section><h2>Item</h2><p>Texto do item.</p><img src="x.png"><a href="#">ver</a></section>\n';
+const coladoGrande = `<!doctype html><html lang="pt"><title>t</title><main>${BLOCO_COLADO.repeat(Math.floor(5_550_000 / BLOCO_COLADO.length))}</main></html>`;
+const ate = async (cond: () => boolean, msg: string) => {
+  const limite = Date.now() + 10_000;
+  while (!cond()) {
+    assert.ok(Date.now() < limite, msg);
+    await new Promise((ok) => setTimeout(ok, 5));
+  }
+};
+
+test('código colado grande: o servidor continua respondendo e os achados são os da análise direta', async () => {
+  const { limitarTotal, revisarArquivos } = await import('../../src/audit/estatico.ts');
+  const { impressao } = await import('../../server/caminhos.ts');
+  let ultimo = performance.now();
+  let parada = 0;
+  const relogio = setInterval(() => {
+    const a = performance.now();
+    parada = Math.max(parada, a - ultimo);
+    ultimo = a;
+  }, 5);
+  const durante: number[] = [];
+  let pronto = false;
+  const disparo = setInterval(() => {
+    const a = performance.now();
+    void pedir('GET', '/').then(() => {
+      if (!pronto) durante.push(performance.now() - a);
+    });
+  }, 20);
+  const r = await post('revisar/html', { html: coladoGrande });
+  pronto = true;
+  clearInterval(disparo);
+  clearInterval(relogio);
+  assert.equal(r.status, 200);
+  // Antes: a análise parava o servidor de 634 a 697 ms de uma vez (2026-12-07). 200 ms fica abaixo do leitor de HTML sozinho.
+  assert.ok(parada < 200, `o servidor ficou ${Math.round(parada)} ms sem atender`);
+  assert.ok(durante.length >= 3, `só ${durante.length} pedido(s) independente(s) terminaram durante a análise`);
+  // Mesma ordem e mesmo conteúdo da análise feita direto, inclusive os resumos por regra.
+  for (const html of [coladoGrande, await readFile('tests/fixtures/site-com-problemas/index.html', 'utf8')]) {
+    const nome = 'pagina-colada.html';
+    const direto = limitarTotal(
+      revisarArquivos([{ caminho: nome, texto: html, hash: impressao(html) }], new Set([nome])).filter(
+        (a) => a.regra !== 'destino-ausente',
+      ),
+    ).achados.map(({ correcao: _, ...a }) => a);
+    const pela = html === coladoGrande ? r.corpo : (await post('revisar/html', { html })).corpo;
+    assert.ok(direto.length > 3);
+    assert.deepEqual(pela.achados, JSON.parse(JSON.stringify(direto)));
+  }
+});
+
+test('código colado grande: parar no meio encerra a análise e o próximo funciona', async () => {
+  const { analisesColadas } = await import('../../server/colado.ts');
+  const antes = analisesColadas.interrompidas;
+  const r = request(new URL('/api/revisar/html', app.url), {
+    method: 'POST',
+    headers: { 'x-tira-linhas': token, 'content-type': 'application/json' },
+  });
+  r.on('error', () => {});
+  r.end(JSON.stringify({ html: coladoGrande }));
+  await ate(() => analisesColadas.emAndamento === 1, 'a análise não começou');
+  r.destroy();
+  await ate(() => analisesColadas.emAndamento === 0, 'a análise não foi encerrada');
+  assert.equal(analisesColadas.interrompidas, antes + 1, 'encerrada por Parar, não por ter terminado');
+  const depois = await post('revisar/html', { html: '<!doctype html><html><body><img src="x.png"></body></html>' });
+  assert.equal(depois.status, 200);
+  assert.ok(depois.corpo.achados.length > 2);
+});
+
 /* Casos achados pela revisão adversarial */
 test('adversarial: abrir uma pasta não executa filtro do Git dela', async () => {
   const d = path.join(tmp, 'git-hostil');

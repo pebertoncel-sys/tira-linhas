@@ -11,7 +11,7 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado de 2026-12-05 até a segunda rodada de 2026-12-07    |
 | `biome ci` (2026-12-07, terceira rodada)             | Passa depois da correção mecânica; antes, 32 erros e 2 avisos, os do CI de `7d86106` |
 | `npm run typecheck`                                  | Passou                                                                               |
-| `npm test`                                           | 147 de 147 (2026-12-07, depois do limite das prévias)                                |
+| `npm test`                                           | 149 de 149 (2026-12-07, depois do código colado em thread)                           |
 | `npm run build`                                      | Passou                                                                               |
 | `npm run test:e2e`                                   | 35 de 35 no Chrome 158 e 35 de 35 no Edge (2026-12-07, terceira rodada)              |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado                                   |
@@ -105,6 +105,30 @@ Correção, só no teste: depois de cada troca de tela, espera o foco chegar a `
 
 Risco parecido, não confirmado: em “lista do Git” (`fluxo.test.ts`, perto da linha 700), o fim da revisão leva o foco ao resultado com `setTimeout(0)`, e o teste aperta Enter no resumo logo depois.
 
+## Item 15 do backlog, 2026-12-07: código colado
+
+Causa confirmada: `revisar/html` (`server/app.ts`) chamava `revisarArquivos` direto, sobre um arquivo só. Ceder a vez entre arquivos, como na pasta, não ajuda. Medido com 5,5 milhões de caracteres: cerca de 600 ms de análise, dos quais cerca de 320 ms são a leitura do HTML pelo parse5, uma chamada só que não dá para dividir sem trocar o leitor. Dividir as regras deixaria ao menos esses 320 ms parados.
+
+Mudança: a mesma análise (`revisarArquivos`, `limitarTotal`, sem `destino-ausente` e sem correção) roda numa thread do Node (`server/colado-tarefa.ts`, chamada por `server/colado.ts`). `src/audit` não mudou. Uma análise por vez, em fila, como antes, para a memória não multiplicar. Parar usa o contrato que já existia: a conexão fecha, o sinal aborta, a thread é encerrada (ela só lê) e o pedido termina com 499, como na pasta. O limite de 6 MB do corpo e a verificação de texto vazio vêm antes e não mudaram.
+
+Testes (`tests/unit/servidor.test.ts`): com código colado de 5,5 milhões de caracteres, o servidor não pode ficar 200 ms ou mais sem atender e pelo menos três pedidos independentes precisam terminar durante a análise. Os achados têm de ser iguais aos da análise direta, na mesma ordem, no código grande (com resumos por regra) e em `tests/fixtures/site-com-problemas/index.html`. Parar no meio encerra a thread e o pedido seguinte funciona. Com o código anterior, o primeiro reprovou com 655 ms parado. Limite de 200 ms: abaixo do parse5 sozinho (cerca de 320 ms), então voltar a analisar na thread principal reprova; folga de cerca de dez vezes sobre o medido depois, para máquinas mais lentas.
+
+Medição: mesma máquina (Intel i5-13450HX, 15,7 GiB, Windows 11); Node 26.13.1; servidor em outro processo; corpo de 5,86 MB; 5 repetições; pedido independente (`GET /`) a cada 20 ms durante a análise.
+
+| Medida                                        | Antes        | Depois                                    |
+| --------------------------------------------- | ------------ | ----------------------------------------- |
+| Duração total do pedido                       | 643 a 697 ms | 743 a 799 ms                              |
+| Maior parada do servidor                      | 634 a 697 ms | 18 a 21 ms                                |
+| Maior espera de um pedido independente        | 612 a 674 ms | 2 a 5 ms                                  |
+| Achados                                       | 155          | 155, iguais aos da análise direta (teste) |
+| Pico de RSS acima do início, primeira análise | 332 MB       | 382 MB                                    |
+
+O pedido ficou cerca de 100 ms mais lento: a thread nova e a cópia do texto para ela. O pico de memória sobe cerca de 50 MB (a thread tem memória própria) e volta ao fim. Entradas inválidas iguais antes e depois: vazio 400, sem `html` 400, acima de 6 MB 413.
+
+Verificações: typecheck; `npm test` 149 de 149; build; `biome ci` sem erros fora de `.manus/` (2 avisos antigos; os JSON dessa pasta, fora do Git, fazem o Biome falhar por dentro); navegador 35 de 35 no Chrome e 35 de 35 no Edge; `git diff --check`.
+
+Não verificado: Node 22 (o CI usa 22; aqui só o 26) e Linux.
+
 ## Item 16 do backlog, 2026-12-07: memória das prévias
 
 Causa confirmada: `vivas` (`server/previa.ts`) limitava só a quantidade, em 40. Origens: site gerado do protótipo (só textos; imagens e fontes são lidas do disco a cada pedido), código colado (até 6 MB, limite do corpo do pedido) e pasta (só o caminho).
@@ -175,7 +199,7 @@ Correção do biome, pedida depois do relatório: `biome check --write` em `src`
 
 Limites conhecidos, não resolvidos:
 
-- O código colado (até 6 MB, um arquivo) ainda é analisado de uma vez.
+- O código colado (até 6 MB, um arquivo) ainda era analisado de uma vez; resolvido depois, ver “Item 15 do backlog: código colado”.
 - As prévias (`vivas`) ainda não tinham limite em bytes; resolvido depois, ver “Item 16 do backlog: memória das prévias”.
 - Achados do navegador de arquivos cujos achados de código foram resumidos podem aparecer de novo na lista.
 - Depois de aplicar ou desfazer uma correção, a lista volta aos 200 primeiros.

@@ -3,12 +3,12 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { limitarTotal, revisarArquivos } from '../src/audit/estatico.ts';
 import { analisarBrief } from '../src/core/brief.ts';
 import { gerarArquivos } from '../src/core/paginas.ts';
 import { conferirProjeto } from '../src/core/projeto.ts';
 import type { Projeto } from '../src/core/tipos.ts';
-import { caminhoSeguro, ErroUsuario, impressao, RAIZ } from './caminhos.ts';
+import { caminhoSeguro, ErroUsuario, RAIZ } from './caminhos.ts';
+import { revisarColado } from './colado.ts';
 import { exportarZip } from './exportar.ts';
 import { apagarImagensSemUso, guardarImagem, imagensSemUso } from './imagens.ts';
 import { abrirPasta, desfazerCorrecao, fazerCorrecao, revisarPasta, type Sessao, verCorrecao } from './pasta.ts';
@@ -178,17 +178,13 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
         const html = texto(c.html, 'código HTML');
         if (!html.trim()) throw new ErroUsuario('Cole o código da página.');
         const nome = 'pagina-colada.html';
-        const arq = { caminho: nome, texto: html, hash: impressao(html) };
-        const corte = limitarTotal(
-          revisarArquivos([arq], new Set([nome])).filter((a) => a.regra !== 'destino-ausente'),
-        );
-        const achados = corte.achados.map(({ correcao: _, ...a }) => a);
+        const corte = await revisarColado(html, nome, sinal);
         return {
           sessao: null,
           raiz: 'Código colado',
           base: `${base}/${registrarPrevia({ memoria: { [nome]: html } })}/`,
           paginas: [nome],
-          achados,
+          achados: corte.achados,
           limites: [
             'Arquivos ligados à página (CSS, imagens, scripts) não foram lidos.',
             ...(corte.resumidas
