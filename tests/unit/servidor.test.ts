@@ -452,3 +452,46 @@ test('imagens: recusa tipo falso, SVG com script e envio corrompido', async () =
     'nada recusado foi gravado',
   );
 });
+
+test('sessões: sai a menos usada, quem tem correção feita sai por último, e o orçamento de memória vale', async () => {
+  const { apararSessoes, pesoSessao } = await import('../../server/app.ts');
+  const achado = (evidencia: string) =>
+    ({ titulo: 't', evidencia, impacto: '', recomendacao: '', arquivo: 'a.html' }) as unknown as Achado;
+  const sessao = (feitas = 0, evidencia = 'x') => ({
+    raiz: 'r',
+    achados: [achado(evidencia)],
+    feitas: [...Array(feitas)].map(() => ({}) as never),
+  });
+  const m = new Map([
+    ['com-desfazer', sessao(1)],
+    ['b', sessao()],
+    ['c', sessao()],
+    ['atual', sessao()],
+  ]);
+  apararSessoes(m, 'atual', 2);
+  assert.deepEqual([...m.keys()], ['com-desfazer', 'atual']);
+  // Orçamento: duas sessões de ~2 MB não cabem em 3 MB; a mais antiga sai, a em uso fica.
+  const mega = 'x'.repeat(1024 * 1024);
+  assert.ok(pesoSessao(sessao(0, mega)) > 2 * 1024 * 1024);
+  const b = new Map([
+    ['velha', sessao(0, mega)],
+    ['nova', sessao(0, mega)],
+    ['atual', sessao()],
+  ]);
+  apararSessoes(b, 'atual', 20, 3 * 1024 * 1024);
+  assert.deepEqual([...b.keys()], ['nova', 'atual']);
+});
+
+test('sessões pela API: usar uma sessão a mantém viva quando chegam outras 20', async () => {
+  const abrir = async () => (await post('revisar/pasta', { pasta: site })).corpo.sessao as string;
+  const a = await abrir();
+  const outras: string[] = [];
+  for (let i = 0; i < 20; i++) {
+    outras.push(await abrir());
+    if (i === 9) assert.equal((await post('revisar/de-novo', { sessao: a })).status, 200);
+  }
+  assert.equal((await post('revisar/de-novo', { sessao: a })).status, 200, 'a usada continua');
+  const saiu = await post('revisar/de-novo', { sessao: outras[0] });
+  assert.equal(saiu.status, 404, 'a menos usada saiu');
+  assert.match(JSON.stringify(saiu.corpo), /A sessão de revisão terminou/);
+});

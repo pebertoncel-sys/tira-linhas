@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import path from 'node:path';
-import { revisarArquivos } from '../src/audit/estatico.ts';
+import { limitarTotal, revisarArquivos } from '../src/audit/estatico.ts';
 import { analisarBrief } from '../src/core/brief.ts';
 import { gerarArquivos } from '../src/core/paginas.ts';
 import { conferirProjeto } from '../src/core/projeto.ts';
@@ -68,6 +68,38 @@ const encerrar = (s: Server) =>
   });
 
 const MAX_SESSOES = 20;
+/** Memória estimada para todas as sessões de revisão juntas. */
+export const ORCAMENTO_SESSOES = 64 * 1024 * 1024;
+
+/** Estimativa barata da memória de uma sessão: textos dos achados e das correções, em UTF-16. */
+export function pesoSessao(s: Sessao): number {
+  let n = 0;
+  for (const a of s.achados) {
+    n += 200 + a.titulo.length + a.evidencia.length + a.impacto.length + a.recomendacao.length + a.arquivo.length;
+    for (const t of a.correcao?.trocas ?? []) n += t.antes.length + t.depois.length;
+  }
+  return n * 2;
+}
+
+/**
+ * Tira sessões até caber no número e no orçamento de memória. Sai a usada há mais tempo, deixando por último as
+ * que têm correção feita (o Desfazer da tela depende delas). A sessão `protegida`, a que está em uso, nunca sai.
+ */
+export function apararSessoes(
+  sessoes: Map<string, Sessao>,
+  protegida: string,
+  max = MAX_SESSOES,
+  orcamento = ORCAMENTO_SESSOES,
+): void {
+  let peso = [...sessoes.values()].reduce((t, s) => t + pesoSessao(s), 0);
+  while (sessoes.size > 1 && (sessoes.size > max || peso > orcamento)) {
+    const candidatas = [...sessoes.keys()].filter((k) => k !== protegida);
+    const sai = candidatas.find((k) => !sessoes.get(k)!.feitas.length) ?? candidatas[0];
+    if (!sai) return;
+    peso -= pesoSessao(sessoes.get(sai)!);
+    sessoes.delete(sai);
+  }
+}
 
 export interface Aplicacao {
   url: string;
@@ -85,16 +117,20 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
   const portaPrevia = await ouvir(servPrevia, porta ? porta + 1 : 0);
   const base = `http://127.0.0.1:${portaPrevia}`;
 
+  /** Achar a sessão também a marca como usada agora: a ordem do Map é a do uso, da mais antiga à mais nova. */
   const sessao = (x: unknown): Sessao => {
-    const s = sessoes.get(texto(x, 'sessão'));
+    const codigo = texto(x, 'sessão');
+    const s = sessoes.get(codigo);
     if (!s) throw new ErroUsuario('A sessão de revisão terminou. Abra a pasta de novo.', 404);
+    sessoes.delete(codigo);
+    sessoes.set(codigo, s);
     return s;
   };
 
-  /** Guarda só as sessões mais recentes: cada uma ocupa memória com os achados. */
+  /** Guarda a sessão e tira as menos usadas se passar do número ou da memória. */
   const guardarSessao = (codigo: string, s: Sessao) => {
     sessoes.set(codigo, s);
-    while (sessoes.size > MAX_SESSOES) sessoes.delete(sessoes.keys().next().value as string);
+    apararSessoes(sessoes, codigo);
   };
 
   async function api(req: IncomingMessage, rota: string, sinal: AbortSignal): Promise<unknown> {
@@ -143,21 +179,32 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
         if (!html.trim()) throw new ErroUsuario('Cole o código da página.');
         const nome = 'pagina-colada.html';
         const arq = { caminho: nome, texto: html, hash: impressao(html) };
-        const achados = revisarArquivos([arq], new Set([nome]))
-          .filter((a) => a.regra !== 'destino-ausente')
-          .map(({ correcao: _, ...a }) => a);
+        const corte = limitarTotal(
+          revisarArquivos([arq], new Set([nome])).filter((a) => a.regra !== 'destino-ausente'),
+        );
+        const achados = corte.achados.map(({ correcao: _, ...a }) => a);
         return {
           sessao: null,
           raiz: 'Código colado',
           base: `${base}/${registrarPrevia({ memoria: { [nome]: html } })}/`,
           paginas: [nome],
           achados,
-          limites: ['Arquivos ligados à página (CSS, imagens, scripts) não foram lidos.'],
+          limites: [
+            'Arquivos ligados à página (CSS, imagens, scripts) não foram lidos.',
+            ...(corte.resumidas
+              ? [
+                  `Foram listados ${corte.listados} de ${corte.ocorrencias} achados; o resto aparece resumido por regra, no fim da lista.`,
+                ]
+              : []),
+          ],
           git: false,
         };
       }
-      case 'revisar/de-novo':
-        return revisarPasta(sessao(c.sessao), { sinal });
+      case 'revisar/de-novo': {
+        const r = await revisarPasta(sessao(c.sessao), { sinal });
+        apararSessoes(sessoes, texto(c.sessao, 'sessão'));
+        return r;
+      }
       case 'correcao/ver':
         return verCorrecao(sessao(c.sessao), texto(c.id, 'correção'), texto(c.texto ?? '', 'texto'));
       case 'correcao/aplicar': {

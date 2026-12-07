@@ -56,6 +56,9 @@ function indiceDeLinhas(texto: string): (pos: number) => number {
 /** Depois disto, a mesma regra no mesmo arquivo vira um resumo: milhares de achados iguais não ajudam. */
 export const MAX_POR_REGRA = 50;
 
+/** Resumos por arquivo e quantas ocorrências cada um esconde, para o limite total somar certo. */
+const escondidas = new WeakMap<Achado, number>();
+
 function fabrica(arq: ArquivoLido, saida: Achado[]) {
   const linha = indiceDeLinhas(arq.texto);
   const contagem = new Map<string, number>();
@@ -66,8 +69,10 @@ function fabrica(arq: ArquivoLido, saida: Achado[]) {
     if (n > MAX_POR_REGRA) {
       const evidencia = `Mais ${n - MAX_POR_REGRA} ocorrência(s) desta regra neste arquivo não foram listadas.`;
       const r = resumos.get(a.regra);
-      if (r) r.evidencia = evidencia;
-      else {
+      if (r) {
+        r.evidencia = evidencia;
+        escondidas.set(r, n - MAX_POR_REGRA);
+      } else {
         const novo: Achado = {
           id: `${a.regra}-mais-${hashTexto(arq.caminho).toString(36)}`,
           regra: a.regra,
@@ -84,6 +89,7 @@ function fabrica(arq: ArquivoLido, saida: Achado[]) {
           origem: 'codigo',
         };
         resumos.set(a.regra, novo);
+        escondidas.set(novo, 1);
         saida.push(novo);
       }
       return;
@@ -844,16 +850,45 @@ export function revisarCss(arq: ArquivoLido, paginas: number): Achado[] {
   return achados;
 }
 
-export function revisarArquivos(arquivos: ArquivoLido[], existentes: ReadonlySet<string>): Achado[] {
+/** Uma tarefa por arquivo, na ordem: HTML, CSS, depois JSX, Vue, SCSS e LESS. */
+function tarefasPorArquivo(arquivos: ArquivoLido[], existentes: ReadonlySet<string>): (() => Achado[])[] {
   const html = arquivos.filter((a) => /\.html?$/i.test(a.caminho));
+  return [
+    ...html.map((a) => () => revisarHtml(a, existentes)),
+    ...arquivos
+      .filter((x) => /\.css$/i.test(x.caminho))
+      .map((a) => () => {
+        const nome = a.caminho.split('/').at(-1) ?? a.caminho;
+        return revisarCss(a, html.filter((h) => h.texto.includes(nome)).length);
+      }),
+    // JSX, Vue, SCSS e LESS: só leitura, como hipótese e sem correção.
+    ...arquivos.filter((x) => FONTE.test(x.caminho)).map((a) => () => revisarFonte(a)),
+  ];
+}
+
+export function revisarArquivos(arquivos: ArquivoLido[], existentes: ReadonlySet<string>): Achado[] {
+  return ordenar(tarefasPorArquivo(arquivos, existentes).flatMap((t) => t()));
+}
+
+/**
+ * O mesmo que revisarArquivos, mas espera `pausa()` antes de cada arquivo. Quem chama decide como ceder a vez
+ * e quando parar (a pausa pode lançar erro). Assim o servidor continua respondendo durante uma revisão longa.
+ */
+export async function revisarArquivosAosPoucos(
+  arquivos: ArquivoLido[],
+  existentes: ReadonlySet<string>,
+  pausa: () => Promise<void>,
+): Promise<Achado[]> {
   const achados: Achado[] = [];
-  for (const a of html) achados.push(...revisarHtml(a, existentes));
-  for (const a of arquivos.filter((x) => /\.css$/i.test(x.caminho))) {
-    const nome = a.caminho.split('/').at(-1) ?? a.caminho;
-    achados.push(...revisarCss(a, html.filter((h) => h.texto.includes(nome)).length));
+  for (const t of tarefasPorArquivo(arquivos, existentes)) {
+    await pausa();
+    for (const a of t()) achados.push(a);
   }
-  // JSX, Vue, SCSS e LESS: só leitura, como hipótese e sem correção.
-  for (const a of arquivos.filter((x) => FONTE.test(x.caminho))) achados.push(...revisarFonte(a));
+  return ordenar(achados);
+}
+
+/** Primeiro o mais grave; confirmado antes de hipótese; depois arquivo e linha. */
+function ordenar(achados: Achado[]): Achado[] {
   const peso: Record<Prioridade, number> = { imprescindivel: 0, recomendada: 1, opcional: 2 };
   return achados.sort(
     (x, y) =>
@@ -862,6 +897,67 @@ export function revisarArquivos(arquivos: ArquivoLido[], existentes: ReadonlySet
       x.arquivo.localeCompare(y.arquivo) ||
       (x.linha ?? 0) - (y.linha ?? 0),
   );
+}
+
+/** Limite de achados listados numa revisão, somando todos os arquivos. */
+export const MAX_TOTAL = 1000;
+/** Limite de achados listados de uma mesma regra, somando todos os arquivos. */
+export const MAX_REGRA_NO_TOTAL = 100;
+
+/**
+ * Corta a lista já ordenada: fica no máximo `porRegra` de cada regra e `total` no geral, do mais grave para o
+ * menos grave. O que sai vira um resumo por regra, no fim, sem correção. Regra sem corte mantém seus resumos
+ * por arquivo como estão. `ocorrencias` conta tudo, inclusive o que os resumos por arquivo já escondiam;
+ * `resumidas` é o que foi para os resumos por regra.
+ */
+export function limitarTotal(
+  lista: Achado[],
+  total = MAX_TOTAL,
+  porRegra = MAX_REGRA_NO_TOTAL,
+): { achados: Achado[]; listados: number; ocorrencias: number; resumidas: number } {
+  const daRegra = new Map<string, number>();
+  const fica = new Set<Achado>();
+  const cortes = new Map<string, { modelo: Achado; n: number; arquivos: string[] }>();
+  let listados = 0;
+  let ocorrencias = 0;
+  const cortar = (a: Achado, n: number) => {
+    const c = cortes.get(a.regra) ?? { modelo: a, n: 0, arquivos: [] };
+    c.n += n;
+    if (!c.arquivos.includes(a.arquivo)) c.arquivos.push(a.arquivo);
+    cortes.set(a.regra, c);
+  };
+  for (const a of lista) {
+    const resumo = escondidas.get(a);
+    ocorrencias += resumo ?? 1;
+    if (resumo !== undefined) continue;
+    const k = daRegra.get(a.regra) ?? 0;
+    if (listados < total && k < porRegra) {
+      fica.add(a);
+      daRegra.set(a.regra, k + 1);
+      listados++;
+    } else cortar(a, 1);
+  }
+  // Resumos por arquivo: ficam se a regra não teve corte; senão entram no resumo da regra.
+  for (const a of lista) {
+    const resumo = escondidas.get(a);
+    if (resumo === undefined) continue;
+    if (cortes.has(a.regra)) cortar(a, resumo);
+    else fica.add(a);
+  }
+  const resumos = [...cortes.entries()].map(([regra, c]): Achado => {
+    const nomes = c.arquivos.slice(0, 3).join(', ') + (c.arquivos.length > 3 ? ` e mais ${c.arquivos.length - 3}` : '');
+    const { correcao: _, ...base } = c.modelo;
+    return {
+      ...base,
+      id: `${regra}-resumo-total`,
+      titulo: c.modelo.titulo.endsWith('(mais casos)') ? c.modelo.titulo : `${c.modelo.titulo} (mais casos)`,
+      arquivo: c.arquivos.length === 1 ? c.arquivos[0]! : `${c.arquivos.length} arquivos`,
+      linha: null,
+      evidencia: `Mais ${c.n} ocorrência(s) em ${c.arquivos.length} arquivo(s) não foram listadas: ${nomes}.`,
+    };
+  });
+  const resumidas = [...cortes.values()].reduce((t, c) => t + c.n, 0);
+  return { achados: [...lista.filter((a) => fica.has(a)), ...resumos], listados, ocorrencias, resumidas };
 }
 
 const escAtributo = (s: string) =>

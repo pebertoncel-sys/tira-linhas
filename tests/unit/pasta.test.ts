@@ -3,12 +3,12 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { INTERROMPIDA, revisarPasta } from '../../server/pasta.ts';
-import { MAX_POR_REGRA } from '../../src/audit/estatico.ts';
+import { INTERROMPIDA, revisarPasta, type Sessao } from '../../server/pasta.ts';
+import { MAX_POR_REGRA, MAX_TOTAL } from '../../src/audit/estatico.ts';
 
 const tmp = await mkdtemp(path.join(tmpdir(), 'tl-pasta-'));
 after(() => rm(tmp, { recursive: true, force: true }));
-const sessao = (raiz: string) => ({ raiz, achados: [], feitas: [] });
+const sessao = (raiz: string): Sessao => ({ raiz, achados: [], feitas: [] });
 
 async function site(nome: string, arquivos: Record<string, string | Buffer>) {
   const d = path.join(tmp, nome);
@@ -111,4 +111,79 @@ test('pasta: milhares de casos da mesma regra viram 50 achados e um resumo, com 
     [2, 3, 4],
   );
   assert.match(imgs.find((a) => a.linha === null)!.evidencia, /Mais 350 ocorrência/);
+});
+
+const BLOCO = '<section><h2>Item</h2><p>Texto do item.</p><img src="x.png"><a href="#">ver</a></section>\n';
+const grande = `<!doctype html><html lang="pt"><title>t</title><main>${BLOCO.repeat(5000)}</main></html>`;
+
+/** Maior intervalo entre ticks de um relógio de 5 ms enquanto `f` roda: mede quanto o servidor fica parado. */
+async function maiorParada(f: () => Promise<unknown>): Promise<{ parada: number; total: number }> {
+  let ultimo = performance.now();
+  let parada = 0;
+  const relogio = setInterval(() => {
+    const agora = performance.now();
+    parada = Math.max(parada, agora - ultimo);
+    ultimo = agora;
+  }, 5);
+  const inicio = performance.now();
+  try {
+    await f().catch(() => undefined);
+  } finally {
+    clearInterval(relogio);
+  }
+  return { parada, total: performance.now() - inicio };
+}
+
+test('pasta: durante a análise o servidor continua respondendo e Parar age logo', async () => {
+  const d = await site('grande', Object.fromEntries([...Array(16)].map((_, i) => [`p${i}.html`, grande])));
+  const { parada, total } = await maiorParada(() => revisarPasta(sessao(d)));
+  // Antes, a análise inteira bloqueava de uma vez (a parada era quase o total).
+  assert.ok(parada < total / 3, `parado por ${Math.round(parada)} ms de ${Math.round(total)} ms`);
+  const c = new AbortController();
+  const s = sessao(d);
+  let pedido = 0;
+  setTimeout(() => {
+    pedido = performance.now();
+    c.abort();
+  }, total / 4);
+  await assert.rejects(revisarPasta(s, { sinal: c.signal }), { message: INTERROMPIDA });
+  const resposta = performance.now() - pedido;
+  // Parar é conferido a cada arquivo: responde em cerca de um arquivo, não no resto da revisão (3/4 do total).
+  assert.ok(resposta < Math.min(1000, total / 3), `Parar levou ${Math.round(resposta)} ms de ${Math.round(total)} ms`);
+  assert.deepEqual(s.achados, [], 'revisão parada não grava na sessão');
+});
+
+test('pasta: revisão antiga da mesma sessão não grava por cima da mais nova', async () => {
+  const arquivos: Record<string, string> = { 'index.html': '<!doctype html><html lang="pt"><title>t</title></html>' };
+  for (let i = 0; i < 30; i++) arquivos[`p${i}.html`] = grande;
+  const d = await site('duas-vezes', arquivos);
+  const s = sessao(d);
+  const antiga = revisarPasta(s);
+  // Espera a antiga terminar a leitura e começar a análise.
+  while (!s.vez) await new Promise((ok) => setImmediate(ok));
+  // A pasta muda: a revisão nova lê só a página nova e termina antes da antiga.
+  await Promise.all([
+    ...[...Array(30)].map((_, i) => rm(path.join(d, `p${i}.html`))),
+    writeFile(path.join(d, 'index.html'), '<!doctype html><html lang="pt"><title>t</title><img src="novo.png"></html>'),
+  ]);
+  let antigaTerminou = false;
+  void antiga.then(() => {
+    antigaTerminou = true;
+  });
+  const nova = await revisarPasta(s);
+  assert.ok(!antigaTerminou, 'a antiga ainda roda quando a nova termina: é o caso que o teste quer');
+  await antiga;
+  assert.ok(nova.achados.some((a) => a.evidencia.includes('novo.png')));
+  assert.deepEqual(s.achados, nova.achados, 'a sessão guarda o resultado da revisão mais nova');
+});
+
+test('pasta: muitos achados em muitos arquivos são limitados no total, com aviso e resumo por regra', async () => {
+  const d = await site('limite', Object.fromEntries([...Array(30)].map((_, i) => [`p${i}.html`, grande])));
+  const s = sessao(d);
+  const r = await revisarPasta(s);
+  const resumos = r.achados.filter((a) => a.id.endsWith('-resumo-total'));
+  assert.ok(r.achados.length - resumos.length <= MAX_TOTAL, `${r.achados.length} achados`);
+  assert.ok(resumos.length > 0);
+  assert.match(r.limites.join('\n'), /Foram listados \d+ de \d+ achados; o resto aparece resumido por regra/);
+  assert.equal(s.achados.length, r.achados.length, 'a sessão guarda a mesma lista limitada');
 });

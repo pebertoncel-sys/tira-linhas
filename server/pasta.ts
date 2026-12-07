@@ -1,7 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { type ArquivoLido, aplicarTrocas, diferenca, type LinhaDif, revisarArquivos } from '../src/audit/estatico.ts';
+import {
+  type ArquivoLido,
+  aplicarTrocas,
+  diferenca,
+  type LinhaDif,
+  limitarTotal,
+  revisarArquivosAosPoucos,
+} from '../src/audit/estatico.ts';
 import { FONTE } from '../src/audit/fontes.ts';
 import type { Achado, Correcao } from '../src/core/tipos.ts';
 import { caminhoSeguro, DADOS, ErroUsuario, impressao } from './caminhos.ts';
@@ -48,6 +55,8 @@ export interface Sessao {
   raiz: string;
   achados: Achado[];
   feitas: Feita[];
+  /** Conta as revisões desta sessão: só a mais nova grava o resultado. */
+  vez?: number;
 }
 
 export const INTERROMPIDA = 'Revisão interrompida.';
@@ -194,7 +203,19 @@ export async function revisarPasta(s: Sessao, opcoes: OpcoesRevisao = {}): Promi
   if (atalhos) limites.push(`${atalhos} atalho(s) ou junção(ões) não foram seguidos.`);
   limites.push('Scripts não são analisados por dentro. Menus e telas abertos por script pedem revisão manual.');
   conferirSinal(sinal);
-  s.achados = revisarArquivos(lidos, new Set(todos)).map((a) => {
+  const vez = (s.vez ?? 0) + 1;
+  s.vez = vez;
+  // Um arquivo por vez, cedendo a vez ao servidor entre eles: Parar e outros pedidos são atendidos no meio.
+  const brutos = await revisarArquivosAosPoucos(lidos, new Set(todos), async () => {
+    await new Promise((ok) => setImmediate(ok));
+    conferirSinal(sinal);
+  });
+  const corte = limitarTotal(brutos);
+  if (corte.resumidas)
+    limites.push(
+      `Foram listados ${corte.listados} de ${corte.ocorrencias} achados; o resto aparece resumido por regra, no fim da lista.`,
+    );
+  const achados = corte.achados.map((a) => {
     if (!naoUtf8.has(a.arquivo) || !a.correcao) return a;
     const { correcao: _, ...sem } = a;
     return sem;
@@ -206,9 +227,11 @@ export async function revisarPasta(s: Sessao, opcoes: OpcoesRevisao = {}): Promi
   });
   conferirSinal(sinal);
   limites.push(...g.avisos.filter(Boolean));
+  // Uma revisão mais nova da mesma sessão já começou: esta não grava por cima dela.
+  if (s.vez === vez) s.achados = achados;
   return {
     paginas: lidos.filter((a) => /\.html?$/i.test(a.caminho)).map((a) => a.caminho),
-    achados: s.achados,
+    achados,
     limites,
     git: await stat(path.join(s.raiz, '.git')).then(
       () => true,

@@ -874,3 +874,46 @@ test('correção: Autorizo só vale para a mudança que está na tela; a revisã
   );
   await p.context().close();
 });
+
+test('muitos achados: 200 por vez, “Mostrar mais” leva o foco ao primeiro novo, filtro volta ao começo', {
+  timeout: 120_000,
+}, async () => {
+  const pasta = path.join(tmp, 'site-muitos');
+  await mkdir(pasta, { recursive: true });
+  const corpo = [...Array(20)].map((_, i) => `<img src="${i}.png"><a href="#">ver</a>`).join('\n');
+  for (let i = 0; i < 8; i++)
+    await writeFile(
+      path.join(pasta, `p${i}.html`),
+      `<!doctype html><html lang="pt"><title>P${i}</title>\n${corpo}</html>`,
+    );
+  const { p, erros } = await pagina();
+  p.setDefaultTimeout(15_000);
+  await p.getByRole('button', { name: 'Revisar um site existente' }).click();
+  await p.getByLabel('Caminho da pasta').fill(pasta);
+  await p.getByRole('button', { name: 'Revisar', exact: true }).click();
+  await p.getByRole('heading', { name: 'Resultado', exact: true }).waitFor({ timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelector('.andamento')?.textContent === '', null, { timeout: 90_000 });
+  const itens = p.locator('.achado');
+  assert.equal(await itens.count(), 200);
+  const status = p.locator('p[role="status"]', { hasText: 'achados na lista' });
+  assert.match((await status.textContent()) ?? '', /^(\d+) de \1 achados na lista\. Mostrando os primeiros 200\.$/);
+  const total = Number(/^(\d+)/.exec((await status.textContent()) ?? '')![1]);
+  assert.ok(total > 200, `${total} achados`);
+  await p.getByRole('button', { name: /^Mostrar mais/ }).click();
+  await p.waitForFunction(() => document.activeElement === document.querySelectorAll('.achado h3')[200]);
+  assert.equal(await itens.count(), Math.min(400, total));
+  await axe(p, 'muitos achados');
+  // Trocar o filtro volta ao primeiro bloco; voltar para “Todas” é rápido.
+  const area = p.getByLabel('Área');
+  await area.selectOption({ index: 1 });
+  assert.ok((await itens.count()) <= 200);
+  const inicio = Date.now();
+  await area.selectOption('');
+  await p.waitForFunction(() => document.querySelectorAll('.achado').length === 200);
+  assert.ok(Date.now() - inicio < 2000, `“Todas” levou ${Date.now() - inicio} ms`);
+  assert.deepEqual(
+    erros.filter((e) => !/Content Security|404/.test(e)),
+    [],
+  );
+  await p.context().close();
+});

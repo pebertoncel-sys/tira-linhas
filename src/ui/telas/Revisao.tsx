@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LinhaDif } from '../../audit/estatico.ts';
 import { juntar, lerRelatorio, relatorioMarkdown } from '../../audit/navegador.ts';
 import type { Achado, Projeto } from '../../core/tipos.ts';
-import { type AberturaRevisao, api, type Feita } from '../api.ts';
+import { type AberturaRevisao, api, ErroApi, type Feita } from '../api.ts';
 import { baixar } from '../baixar.ts';
 import { Aviso, Campo, Escolha, Janela } from '../comum.tsx';
 import { anunciar } from '../foco.ts';
@@ -23,6 +23,8 @@ const AREAS: Record<Achado['area'], string> = {
 const CONFIANCA = { alta: 'alta', media: 'média', baixa: 'baixa' };
 const LARGURAS = [375, 768, 1280];
 const MAX_PAGINAS = 12;
+/** Achados desenhados de cada vez. Milhares de itens na tela deixavam os filtros lentos. */
+const POR_VEZ = 200;
 
 export function Revisao({ projeto }: { projeto: Projeto | null }) {
   const temProto = Boolean(projeto?.escolhida && projeto.site);
@@ -42,6 +44,9 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
   const controle = useRef<AbortController | null>(null);
   const botaoRevisar = useRef<HTMLButtonElement>(null);
   const resultado = useRef<HTMLHeadingElement>(null);
+  const [mostrar, setMostrar] = useState(POR_VEZ);
+  const listaAchados = useRef<HTMLOListElement>(null);
+  const focarNo = useRef<number | null>(null);
   const tituloFeitas = useRef<HTMLHeadingElement>(null);
   const ocupado = andamento !== '';
 
@@ -170,19 +175,38 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
       resultado.current?.focus();
       setErro('');
     } catch (e) {
-      setErro((e as Error).message);
+      // Sessão encerrada: o arquivo já mudou, então diz onde está a cópia do original.
+      const fim = e instanceof ErroApi && e.status === 404 ? ` A cópia do original está em ${f.copia}.` : '';
+      setErro((e as Error).message + fim);
     }
   }
 
-  const todos = ab ? juntar([...ab.achados, ...nav]) : [];
-  const lista = todos.filter(
-    (a) =>
-      (!filtro.prioridade || a.prioridade === filtro.prioridade) &&
-      (!filtro.situacao || a.situacao === filtro.situacao) &&
-      (!filtro.area || a.area === filtro.area),
+  const todos = useMemo(() => (ab ? juntar([...ab.achados, ...nav]) : []), [ab, nav]);
+  const lista = useMemo(
+    () =>
+      todos.filter(
+        (a) =>
+          (!filtro.prioridade || a.prioridade === filtro.prioridade) &&
+          (!filtro.situacao || a.situacao === filtro.situacao) &&
+          (!filtro.area || a.area === filtro.area),
+      ),
+    [todos, filtro],
   );
+  const contagem = useMemo(() => {
+    const c = { imprescindivel: 0, recomendada: 0, opcional: 0 };
+    for (const a of todos) c[a.prioridade]++;
+    return c;
+  }, [todos]);
+  // Resultado ou filtro novo: volta a mostrar só o primeiro bloco.
+  useEffect(() => setMostrar(POR_VEZ), [todos, filtro]);
+  // Depois de "Mostrar mais", o foco vai para o primeiro achado que apareceu.
+  useEffect(() => {
+    if (focarNo.current === null) return;
+    listaAchados.current?.children[focarNo.current]?.querySelector<HTMLElement>('h3')?.focus();
+    focarNo.current = null;
+  }, [mostrar]);
   const limites = [...new Set([...(ab?.limites ?? []), ...limitesNav])];
-  const conta = (p: Achado['prioridade']) => todos.filter((a) => a.prioridade === p).length;
+  const conta = (p: Achado['prioridade']) => contagem[p];
 
   return (
     <div>
@@ -355,9 +379,10 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           </div>
           <p role="status" aria-live={ocupado ? 'off' : 'polite'} class="ajuda">
             {lista.length} de {todos.length} achados na lista.
+            {lista.length > mostrar && ` Mostrando os primeiros ${mostrar}.`}
           </p>
-          <ol class="achados">
-            {lista.map((a) => (
+          <ol class="achados" ref={listaAchados}>
+            {lista.slice(0, mostrar).map((a) => (
               <li key={a.id} class={`achado ${a.prioridade}`}>
                 <div class="etiquetas">
                   <span class={`etiqueta ${a.prioridade}`}>{PRIORIDADE[a.prioridade]}</span>
@@ -365,7 +390,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
                   <span class="etiqueta">Confiança {CONFIANCA[a.confianca]}</span>
                   <span class="etiqueta">{AREAS[a.area]}</span>
                 </div>
-                <h3>{a.titulo}</h3>
+                <h3 tabIndex={-1}>{a.titulo}</h3>
                 <p class="onde">
                   {a.arquivo}
                   {a.linha ? `, linha ${a.linha}` : ''}
@@ -390,6 +415,19 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
               </li>
             ))}
           </ol>
+          {lista.length > mostrar && (
+            <button
+              type="button"
+              onClick={() => {
+                const n = Math.min(mostrar + POR_VEZ, lista.length);
+                focarNo.current = mostrar;
+                setMostrar(n);
+                anunciar(`Mostrando ${n} de ${lista.length} achados.`);
+              }}
+            >
+              Mostrar mais {Math.min(POR_VEZ, lista.length - mostrar)} ({lista.length - mostrar} restantes)
+            </button>
+          )}
           {!lista.length && !ocupado && (
             <p>{todos.length ? 'Nenhum achado com estes filtros.' : 'Nenhum problema encontrado por estes testes.'}</p>
           )}
