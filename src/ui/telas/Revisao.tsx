@@ -38,6 +38,9 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
   const [corrigindo, setCorrigindo] = useState<Achado | null>(null);
   const [filtro, setFiltro] = useState({ prioridade: '', situacao: '', area: '' });
   const vez = useRef(0);
+  /** Cancela o pedido ao servidor e a medição em curso quando a pessoa para ou começa outra. */
+  const controle = useRef<AbortController | null>(null);
+  const botaoRevisar = useRef<HTMLButtonElement>(null);
   const resultado = useRef<HTMLHeadingElement>(null);
   const tituloFeitas = useRef<HTMLHeadingElement>(null);
   const ocupado = andamento !== '';
@@ -45,11 +48,28 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
   useEffect(
     () => () => {
       vez.current++;
+      controle.current?.abort();
     },
     [],
   );
 
-  async function medirTudo(x: AberturaRevisao, minha: number) {
+  /** Começa uma tentativa nova: a anterior é cancelada e qualquer resposta dela é ignorada. */
+  function novaVez(): [number, AbortSignal] {
+    controle.current?.abort();
+    controle.current = new AbortController();
+    return [++vez.current, controle.current.signal];
+  }
+
+  function parar() {
+    controle.current?.abort();
+    controle.current = null;
+    vez.current++;
+    setAndamento('');
+    anunciar('Revisão interrompida. Nada foi alterado.');
+    setTimeout(() => botaoRevisar.current?.focus(), 0);
+  }
+
+  async function medirTudo(x: AberturaRevisao, minha: number, sinal: AbortSignal) {
     const achados: Achado[] = [];
     const limites: string[] = [];
     const paginas = x.paginas.slice(0, MAX_PAGINAS);
@@ -61,12 +81,13 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
         if (vez.current !== minha) return;
         setAndamento(`Medindo ${pg} em ${l}px (${++n} de ${paginas.length * LARGURAS.length})`);
         try {
-          const r = await medirPagina(x.base, pg, l);
+          const r = await medirPagina(x.base, pg, l, sinal);
           if (vez.current !== minha) return;
           achados.push(...lerRelatorio(r, pg, l));
           if (r.falhaAxe) limites.push(`${pg}, ${l}px: o verificador axe não rodou (${r.falhaAxe}).`);
           if (!r.foco.testado) limites.push(`${pg}, ${l}px: o foco não foi testado porque a janela não estava em uso.`);
         } catch (e) {
+          if (vez.current !== minha) return;
           limites.push(`${pg}, ${l}px: sem medição (${(e as Error).message}).`);
         }
       }
@@ -76,7 +97,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
   }
 
   async function revisar() {
-    const minha = ++vez.current;
+    const [minha, sinal] = novaVez();
     setErro('');
     setNav([]);
     setFeitas([]);
@@ -96,10 +117,10 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           git: false,
           limites: ['O protótipo foi medido no navegador, do jeito que é exportado.'],
         };
-      } else x = modo === 'html' ? await api.revisarHtml(html) : await api.revisarPasta(pasta);
+      } else x = modo === 'html' ? await api.revisarHtml(html, sinal) : await api.revisarPasta(pasta, sinal);
       if (vez.current !== minha) return;
       setAb(x);
-      await medirTudo(x, minha);
+      await medirTudo(x, minha, sinal);
     } catch (e) {
       if (vez.current === minha) setErro((e as Error).message);
     } finally {
@@ -112,14 +133,16 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
 
   async function medirDeNovo() {
     if (!ab) return;
-    const minha = ++vez.current;
+    const [minha, sinal] = novaVez();
     try {
       setAndamento('Lendo os arquivos');
-      const x = ab.sessao ? { ...ab, ...(await api.revisarDeNovo(ab.sessao)) } : ab;
+      const x = ab.sessao ? { ...ab, ...(await api.revisarDeNovo(ab.sessao, sinal)) } : ab;
+      // Resposta de uma tentativa já parada ou trocada não sobrescreve a atual.
+      if (vez.current !== minha) return;
       setAb(x);
-      await medirTudo(x, minha);
+      await medirTudo(x, minha, sinal);
     } catch (e) {
-      setErro((e as Error).message);
+      if (vez.current === minha) setErro((e as Error).message);
     } finally {
       if (vez.current === minha) {
         setAndamento('');
@@ -194,6 +217,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           {modo === 'html' && <Campo rotulo="Código HTML da página" valor={html} mudar={setHtml} linhas={8} />}
           <div class="acoes">
             <button
+              ref={botaoRevisar}
               type="submit"
               class="forte"
               disabled={ocupado || (modo === 'pasta' && !pasta.trim()) || (modo === 'html' && !html.trim())}
@@ -201,13 +225,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
               Revisar
             </button>
             {ocupado && (
-              <button
-                type="button"
-                onClick={() => {
-                  vez.current++;
-                  setAndamento('');
-                }}
-              >
+              <button type="button" onClick={parar}>
                 Parar
               </button>
             )}
@@ -265,8 +283,12 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
             <Aviso tipo="atencao">
               Esta pasta usa Git. Guarde seu trabalho antes de corrigir. As correções mexem só no trecho mostrado.
               {(ab.gitMudados?.length ?? 0) > 0 && (
-                <details>
-                  <summary>Arquivos com mudanças ainda fora do Git ({ab.gitMudados?.length})</summary>
+                <details class="git-mudados">
+                  <summary>Arquivos do Git alterados e ainda não adicionados ({ab.gitMudados?.length})</summary>
+                  <p class="ajuda">
+                    Compara a pasta com o que foi adicionado no Git (git add), sem rodar o git. Não aparecem: o que já
+                    foi adicionado, arquivos novos e arquivos ocultos.
+                  </p>
                   <ul>
                     {ab.gitMudados?.slice(0, 20).map((m) => (
                       <li key={m}>{m}</li>

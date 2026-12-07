@@ -121,6 +121,7 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
         ))}
       </ul>
       {lixeira && <Lixeira itens={lixeira} carregar={carregar} erro={setErro} />}
+      <ImagensSemUso erro={setErro} />
     </div>
   );
 }
@@ -207,6 +208,89 @@ function Lixeira(p: { itens: NaLixeira[]; carregar: () => Promise<unknown>; erro
               Apagar de vez
             </button>
             <button type="button" onClick={() => setApagando(null)}>
+              Cancelar
+            </button>
+          </div>
+        </Janela>
+      )}
+    </section>
+  );
+}
+
+const mb = (b: number) => `${(b / 1024 / 1024).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} MB`;
+
+/**
+ * Imagens que nenhum projeto, versão ou lixeira usa. Primeiro só lista, com tamanho; apagar pede confirmação.
+ * Imagens enviadas nas últimas 24 horas não aparecem: podem estar num projeto aberto ainda não salvo.
+ */
+function ImagensSemUso({ erro }: { erro: (m: string) => void }) {
+  const [achadas, setAchadas] = useState<{ itens: { arquivo: string; bytes: number }[]; total: number } | null>(null);
+  const [confirmando, setConfirmando] = useState(false);
+  const titulo = useRef<HTMLHeadingElement>(null);
+  const procurar = () => api.imagensSemUso().then(setAchadas, (e: Error) => erro(e.message));
+  return (
+    <section class="lixeira" aria-labelledby="titulo-imagens-sem-uso">
+      <h2 id="titulo-imagens-sem-uso" ref={titulo} tabIndex={-1}>
+        Imagens sem uso
+      </h2>
+      <p class="ajuda">
+        Remover uma imagem de um projeto não apaga o arquivo, para o Desfazer funcionar. Aqui você vê os arquivos que
+        nenhum projeto, versão ou item da lixeira usa.
+      </p>
+      {!achadas && (
+        <button type="button" class="leve" onClick={() => void procurar()}>
+          Procurar imagens sem uso
+        </button>
+      )}
+      {achadas && !achadas.itens.length && <p>Nenhuma imagem sem uso.</p>}
+      {achadas && achadas.itens.length > 0 && (
+        <>
+          <details>
+            <summary>
+              {achadas.itens.length} imagem(ns) sem uso, {mb(achadas.total)}
+            </summary>
+            <ul>
+              {achadas.itens.map((i) => (
+                <li key={i.arquivo}>
+                  {i.arquivo} ({mb(i.bytes)})
+                </li>
+              ))}
+            </ul>
+          </details>
+          <button type="button" class="leve" onClick={() => setConfirmando(true)}>
+            Apagar imagens sem uso
+          </button>
+        </>
+      )}
+      {confirmando && achadas && (
+        <Janela titulo={`Apagar ${achadas.itens.length} imagem(ns) sem uso?`} fechar={() => setConfirmando(false)}>
+          <p>
+            Os arquivos ({mb(achadas.total)}) saem deste computador e não podem ser recuperados pelo Tira-linhas. Antes
+            de apagar, a lista é conferida de novo: imagem que voltou a ser usada fica.
+          </p>
+          <div class="acoes">
+            <button
+              type="button"
+              class="perigo"
+              onClick={() =>
+                api.apagarImagensSemUso(achadas.itens.map((i) => i.arquivo)).then(
+                  (r) => {
+                    setConfirmando(false);
+                    void procurar().then(() => {
+                      titulo.current?.focus();
+                      anunciar(`${r.apagadas.length} imagem(ns) apagada(s).`);
+                    });
+                  },
+                  (e: Error) => {
+                    setConfirmando(false);
+                    erro(e.message);
+                  },
+                )
+              }
+            >
+              Apagar de vez
+            </button>
+            <button type="button" onClick={() => setConfirmando(false)}>
               Cancelar
             </button>
           </div>

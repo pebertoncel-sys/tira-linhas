@@ -10,9 +10,9 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run format`                                     | Passou                                               |
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
 | `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 101 de 101 (2026-12-07)                              |
+| `npm test`                                           | 130 de 130 (2026-12-07, revisão de manutenção)       |
 | `npm run build`                                      | Passou                                               |
-| `npm run test:e2e`                                   | 29 de 29 no Chrome 158 (2026-12-07); Edge: 28 de 28 em 2026-12-05 |
+| `npm run test:e2e`                                   | 32 de 32 no Chrome 158 e 32 de 32 no Edge (2026-12-07, revisão de manutenção) |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
 | Servidor em porta própria                            | Tela: 200. API sem código: 403                       |
 
@@ -94,6 +94,32 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Vi as capturas `variacao-*` do Cartaz, do Mapa e da Coluna. No Cartaz, “Sobre” dividido punha um terceiro desenho seguido; troquei a opção por nota na margem. Não vi as capturas das outras composições.
 - Resultado: typecheck sem erro; 101 de 101; 29 de 29 no Chrome 158, incluindo a distinção. Edge não repetido.
 
+## Revisão de manutenção de 2026-12-07
+
+Quatro revisões independentes (Git, cancelamento, SVG, leitores e limites). O que mudou:
+
+- **Git (`server/git.ts`).** Antes, arquivo acima de 1 MB com o mesmo tamanho e a data nova era dado como igual; reproduzido com arquivo de 2 MB que o `git status` mostrava como mudado. Agora todo arquivo é conferido por conteúdo até 64 MB por arquivo, 256 MB e 15 s no total; o que passa disso vai para “não conferido”, com aviso. Apagados entram na lista. Índice com extensão `link` (índice dividido), SHA-256 e versão 4 geram aviso em vez de lista errada. `skip-worktree`, atalhos e submódulos são pulados com aviso. `.gitattributes` em subpastas e `.git/info/attributes` contam para o aviso de filtro. Caminho com `\`, `:` ou `..` no índice é ignorado.
+- **Parar.** Antes, Parar só escondia o andamento: o servidor continuava lendo e a medição seguia. Agora o pedido é cancelado (`AbortController`), o servidor para de ler quando a conexão fecha, a medição no navegador para, o foco volta para Revisar e a tela anuncia “Revisão interrompida. Nada foi alterado.”. Resposta de revisão antiga não sobrescreve a nova. O servidor guarda no máximo 20 sessões de revisão.
+- **SVG.** O filtro por expressões deixava passar `<![CDATA[`, prefixo de namespace, `<set>`/`<animate>` e escapes de CSS. SVG agora é recusado no envio; SVG de projeto antigo abre, mas não entra no site nem é servido. A prévia manda `Content-Security-Policy: sandbox` para `.svg` da pasta revisada.
+- **Leitores de JSX, Vue, SCSS e LESS.** Comentários e strings com tag, `>` dentro de atributo, genéricos de TSX, elementos autofechados, `{...props}`, `v-bind` com objeto, `:alt` curto, pug, escapes em strings de estilo, mixins e guardas do LESS, `%placeholder` e `@media` com variável. Nove testes adversariais.
+- **Limites da pasta.** Leitura com orçamento de 48 MB e 30 s, 5000 pastas e 40 níveis; `index.html` da raiz primeiro; atalhos e junções não são seguidos; arquivo fora do UTF-8 é lido sem correção automática; arquivo ilegível vira aviso. A linha de cada achado é achada por busca binária (antes, quadrática). No máximo 50 achados por regra e arquivo, mais um resumo.
+- **Imagens.** Imagem repetida é recusada. Limite de 500 MB no total. Na tela inicial, “Imagens sem uso” lista com tamanho e só apaga depois de confirmar; a lista é refeita no servidor antes de apagar, e imagens das últimas 24 horas ficam fora.
+- **Contraste no hover.** `button:hover { opacity: 0.7 }` deixava o texto cinza dos itens da lista de projetos abaixo de 4,5:1. Achado pelo axe no teste novo; o hover agora sublinha e clareia o fundo.
+
+Medição (`node --expose-gc scripts/medir-revisao.ts`, Node 26.13.1, Windows 11):
+
+| Caso                                  | Sem orçamento         | Com orçamento de 48 MB               |
+| ------------------------------------- | --------------------- | ------------------------------------ |
+| 300 páginas de 1,4 MB                 | 52,8 s, +1151 MB      | 6,1 s, +283 MB (34 páginas lidas)    |
+| 20 000 arquivos pequenos              | cerca de 35 ms        | cerca de 35 ms                       |
+| 6000 pastas vazias                    | cerca de 0,6 s        | cerca de 0,6 s                       |
+
+O código anterior não terminou o primeiro caso em 10 minutos, por causa da busca de linha quadrática e de milhões de achados. Os números variam de uma rodada para outra; são de uma máquina só.
+
+Testes novos: 29 de unidade (130 no total) e 3 no navegador (lista do Git; Parar, recomeçar e resposta antiga; imagens sem uso), mais a imagem repetida no teste de imagens. O teste da lixeira agora espera a lista abrir e diz em qual passo o foco se perdeu; o seletor `.lixeira` pegava também a seção nova de imagens. Os cinco testes de navegador ligados a essas mudanças passaram três vezes seguidas no Chrome; a falha antiga não voltou, mas a causa original não foi provada.
+
+Não verificado: o teste de atalho de arquivo no Git não roda nesta máquina (sem permissão para criar atalho; a junção de pasta foi testada). `format` e `lint` seguem bloqueados pelo Windows (`biome.exe UNKNOWN`). Vi só a captura nova `06c-lista-git`.
+
 ## Revisão visual de 2026-12-05
 
 Capturas geradas por `npm run test:e2e` no Chrome, Windows 11. As páginas internas passaram a ser capturadas em 320, 375, 768 e 1280px (antes, só 375px).
@@ -148,7 +174,8 @@ Os casos 14 a 16 vieram da revisão adversarial.
 
 - Pessoas reais, leitor de tela e tecnologia assistiva.
 - Firefox, Safari, macOS, Linux e celular físico. O zoom foi simulado pelo tamanho da tela. Em 2026-12-05, Firefox e Linux não estavam disponíveis sem baixar algo (ver tarefa F).
-- `npm run format` e `npm run lint` em 2026-12-05: bloqueados pelo Windows nesta máquina.
+- `npm run format` e `npm run lint` desde 2026-12-05: bloqueados pelo Windows nesta máquina (repetido em 2026-12-07).
+- Atalho de arquivo dentro de repositório Git (sem permissão para criar atalho nesta máquina).
 - `tokens.json` em ferramentas externas.
 - Carga alta, uso longo e site com milhares de páginas.
 - Nova nota de design depois das correções.

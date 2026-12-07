@@ -97,7 +97,10 @@ export function criarServidorPrevia(origemApp: () => string[]): Server {
       if (rel === '' || rel.endsWith('/')) rel += 'index.html';
       const corpo = await ler(o, rel);
       const ext = path.extname(rel).toLowerCase();
-      res.writeHead(200, { ...cab, 'Content-Type': TIPOS[ext] ?? 'application/octet-stream' });
+      // SVG aberto direto (nova aba) vira documento: sem script e sem buscar nada, nem na prévia.
+      const svg =
+        ext === '.svg' ? { 'Content-Security-Policy': "sandbox; default-src 'none'; style-src 'unsafe-inline'" } : {};
+      res.writeHead(200, { ...cab, ...svg, 'Content-Type': TIPOS[ext] ?? 'application/octet-stream' });
       if (ext === '.html' || ext === '.htm')
         return res.end(comMedidor(corpo.toString('utf8'), codigo, url.searchParams.get('__tl') === 'medir'));
       return res.end(corpo);

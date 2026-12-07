@@ -12,6 +12,21 @@ const PULAR = new Set(['node_modules', 'dist', 'build', 'vendor', 'coverage']);
 const MAX_ARQUIVOS = 300;
 const MAX_TAMANHO = 1_500_000;
 const MAX_TOTAL = 20_000;
+/** Pastas visitadas na listagem: protege contra árvores enormes com poucos arquivos. */
+const MAX_PASTAS = 5_000;
+const MAX_PROFUNDIDADE = 40;
+/** Soma dos arquivos lidos para revisão. Medido em docs/AVALIACAO.md. */
+export const ORCAMENTO_LEITURA = 48 * 1024 * 1024;
+/** Tempo para listar e ler; depois disso, o que foi lido é revisado e o resto fica no aviso. */
+export const TEMPO_LEITURA_MS = 30_000;
+
+export interface OpcoesRevisao {
+  /** Cancela a leitura quando a pessoa para ou fecha a conexão. */
+  sinal?: AbortSignal;
+  orcamento?: number;
+  tempoMs?: number;
+  agora?: () => number;
+}
 
 export interface Revisao {
   paginas: string[];
@@ -35,26 +50,50 @@ export interface Sessao {
   feitas: Feita[];
 }
 
-async function listar(raiz: string): Promise<{ todos: string[]; pulados: Set<string> }> {
-  const todos: string[] = [];
-  const pulados = new Set<string>();
-  const ir = async (rel: string): Promise<void> => {
-    const itens = await readdir(path.join(raiz, rel), { withFileTypes: true }).catch(() => {
-      pulados.add(`${rel} (sem permissão)`);
+export const INTERROMPIDA = 'Revisão interrompida.';
+function conferirSinal(sinal?: AbortSignal) {
+  if (sinal?.aborted) throw new ErroUsuario(INTERROMPIDA, 499);
+}
+
+interface Listagem {
+  todos: string[];
+  pulados: string[];
+  atalhos: number;
+  parou: string;
+}
+
+async function listar(raiz: string, sinal: AbortSignal | undefined, venceu: () => boolean): Promise<Listagem> {
+  const l: Listagem = { todos: [], pulados: [], atalhos: 0, parou: '' };
+  let pastas = 0;
+  const ir = async (rel: string, nivel: number): Promise<void> => {
+    conferirSinal(sinal);
+    if (l.parou) return;
+    if (++pastas > MAX_PASTAS) l.parou = `a pasta tem mais de ${MAX_PASTAS} subpastas`;
+    else if (venceu()) l.parou = 'o tempo de leitura acabou';
+    if (l.parou) return;
+    const itens = await readdir(path.join(raiz, rel), { withFileTypes: true }).catch((e: NodeJS.ErrnoException) => {
+      const motivo = ['EACCES', 'EPERM'].includes(e.code ?? '') ? 'sem permissão' : 'não pôde ser lida';
+      l.pulados.push(`${rel || 'pasta principal'} (${motivo})`);
       return [];
     });
     for (const d of itens) {
-      if (todos.length >= MAX_TOTAL) return;
+      if (l.todos.length >= MAX_TOTAL) return;
       const r = rel ? `${rel}/${d.name}` : d.name;
-      if (d.name.startsWith('.') || d.isSymbolicLink()) continue;
+      if (d.name.startsWith('.')) continue;
+      // Atalhos e junções não são seguidos: podem apontar para fora da pasta.
+      if (d.isSymbolicLink()) {
+        l.atalhos++;
+        continue;
+      }
       if (d.isDirectory()) {
-        if (PULAR.has(d.name)) pulados.add(r);
-        else await ir(r);
-      } else if (d.isFile()) todos.push(r);
+        if (PULAR.has(d.name)) l.pulados.push(r);
+        else if (nivel >= MAX_PROFUNDIDADE) l.pulados.push(`${r} (fundo demais)`);
+        else await ir(r, nivel + 1);
+      } else if (d.isFile()) l.todos.push(r);
     }
   };
-  await ir('');
-  return { todos, pulados };
+  await ir('', 0);
+  return l;
 }
 
 export async function abrirPasta(caminho: string): Promise<string> {
@@ -69,25 +108,78 @@ export async function abrirPasta(caminho: string): Promise<string> {
   return real;
 }
 
-export async function revisarPasta(s: Sessao): Promise<Revisao> {
-  const { todos, pulados } = await listar(s.raiz);
+/** Mais perto da raiz primeiro e HTML antes do resto: o index.html da raiz nunca fica de fora. */
+const ordemDeLeitura = (a: string, b: string) =>
+  a.split('/').length - b.split('/').length ||
+  Number(!/\.html?$/i.test(a)) - Number(!/\.html?$/i.test(b)) ||
+  a.localeCompare(b);
+
+const utf8 = new TextDecoder('utf-8', { fatal: true });
+const ehUtf8 = (b: Buffer) => {
+  try {
+    utf8.decode(b);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+export async function revisarPasta(s: Sessao, opcoes: OpcoesRevisao = {}): Promise<Revisao> {
+  const { sinal, orcamento = ORCAMENTO_LEITURA, tempoMs = TEMPO_LEITURA_MS, agora = Date.now } = opcoes;
+  const inicio = agora();
+  const venceu = () => agora() - inicio > tempoMs;
+  const { todos, pulados, atalhos, parou } = await listar(s.raiz, sinal, venceu);
   const limites: string[] = [];
-  const alvo = todos.filter((f) => /\.(html?|css|jsx|tsx|vue|scss|less)$/i.test(f));
+  if (parou) limites.push(`A listagem parou porque ${parou}; parte da pasta não foi vista.`);
+  const alvo = todos.filter((f) => /\.(html?|css|jsx|tsx|vue|scss|less)$/i.test(f)).sort(ordemDeLeitura);
   if (todos.length >= MAX_TOTAL)
     limites.push(`A pasta tem mais de ${MAX_TOTAL} arquivos; a leitura parou nesse ponto.`);
   if (alvo.length > MAX_ARQUIVOS)
     limites.push(`Só os primeiros ${MAX_ARQUIVOS} de ${alvo.length} arquivos HTML, CSS e de código-fonte foram lidos.`);
   if (!alvo.length) limites.push('Nenhum arquivo HTML ou CSS foi encontrado nesta pasta.');
   const lidos: ArquivoLido[] = [];
+  const naoUtf8 = new Set<string>();
+  const falhas: string[] = [];
+  let usados = 0;
+  let semOrcamento = 0;
   for (const f of alvo.slice(0, MAX_ARQUIVOS)) {
-    const real = await caminhoSeguro(s.raiz, f);
-    if ((await stat(real)).size > MAX_TAMANHO) {
-      limites.push(`${f} não foi lido: passa de 1,5 MB.`);
-      continue;
+    conferirSinal(sinal);
+    if (venceu()) {
+      limites.push(`O tempo de leitura acabou; ${alvo.length - lidos.length} arquivo(s) não foram lidos.`);
+      break;
     }
-    const b = await readFile(real);
-    lidos.push({ caminho: f, texto: b.toString('utf8'), hash: impressao(b) });
+    try {
+      const real = await caminhoSeguro(s.raiz, f);
+      const tam = (await stat(real)).size;
+      if (tam > MAX_TAMANHO) {
+        limites.push(`${f} não foi lido: passa de 1,5 MB.`);
+        continue;
+      }
+      if (usados + tam > orcamento) {
+        semOrcamento++;
+        continue;
+      }
+      const b = await readFile(real);
+      usados += b.length;
+      if (!ehUtf8(b)) naoUtf8.add(f);
+      lidos.push({ caminho: f, texto: b.toString('utf8'), hash: impressao(b) });
+    } catch {
+      // Arquivo em uso, apagado no meio da leitura ou sem permissão: segue com os outros.
+      falhas.push(f);
+    }
   }
+  if (semOrcamento)
+    limites.push(
+      `${semOrcamento} arquivo(s) não foram lidos para não passar de ${Math.round(orcamento / 1024 / 1024)} MB por revisão.`,
+    );
+  if (falhas.length)
+    limites.push(
+      `${falhas.length} arquivo(s) não puderam ser lidos (em uso ou sem permissão): ${falhas.slice(0, 5).join(', ')}${falhas.length > 5 ? '…' : ''}.`,
+    );
+  if (naoUtf8.size)
+    limites.push(
+      `${naoUtf8.size} arquivo(s) não estão em UTF-8 e não recebem correção automática, para não estragar os acentos.`,
+    );
   const fonte = todos.filter((f) => /\.(svelte|astro|php|ejs|hbs)$/i.test(f)).length;
   if (fonte)
     limites.push(
@@ -95,11 +187,24 @@ export async function revisarPasta(s: Sessao): Promise<Revisao> {
     );
   if (lidos.some((a) => FONTE.test(a.caminho)))
     limites.push('JSX, Vue, SCSS e LESS foram lidos antes de compilar: o que aparece deles é hipótese, sem correção.');
-  if (pulados.size) limites.push(`Pastas puladas: ${[...pulados].slice(0, 6).join(', ')}.`);
+  if (pulados.length)
+    limites.push(
+      `Pastas puladas: ${pulados.slice(0, 6).join(', ')}${pulados.length > 6 ? ` e mais ${pulados.length - 6}` : ''}.`,
+    );
+  if (atalhos) limites.push(`${atalhos} atalho(s) ou junção(ões) não foram seguidos.`);
   limites.push('Scripts não são analisados por dentro. Menus e telas abertos por script pedem revisão manual.');
-  s.achados = revisarArquivos(lidos, new Set(todos));
+  conferirSinal(sinal);
+  s.achados = revisarArquivos(lidos, new Set(todos)).map((a) => {
+    if (!naoUtf8.has(a.arquivo) || !a.correcao) return a;
+    const { correcao: _, ...sem } = a;
+    return sem;
+  });
   // Lê o índice do Git como arquivo. Rodar o git aqui poderia executar comandos configurados na pasta.
-  const g = await mudancasGit(s.raiz);
+  const g = await mudancasGit(s.raiz, { sinal }).catch((e) => {
+    if (sinal?.aborted) throw e;
+    return { mudados: [], apagados: [], naoConferidos: [], avisos: ['A lista de mudanças do Git não pôde ser lida.'] };
+  });
+  conferirSinal(sinal);
   limites.push(...g.avisos.filter(Boolean));
   return {
     paginas: lidos.filter((a) => /\.html?$/i.test(a.caminho)).map((a) => a.caminho),
@@ -109,7 +214,11 @@ export async function revisarPasta(s: Sessao): Promise<Revisao> {
       () => true,
       () => false,
     ),
-    gitMudados: [...g.mudados, ...g.apagados.map((a) => `${a} (apagado)`)],
+    gitMudados: [
+      ...g.mudados,
+      ...g.apagados.map((a) => `${a} (apagado)`),
+      ...g.naoConferidos.map((a) => `${a} (não conferido)`),
+    ],
   };
 }
 

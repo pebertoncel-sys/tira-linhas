@@ -29,23 +29,14 @@ export function tipoPeloConteudo(b: Uint8Array): TipoImagem | null {
 }
 
 /**
- * O SVG é recusado, e não limpo, se tiver algo que rode código ou busque fora:
- * script, eventos (onload=…), javascript:, foreignObject, iframe, DOCTYPE/ENTITY,
- * ou link que não aponte para dentro do próprio arquivo.
+ * SVG não é aceito. Um SVG pode trazer script, buscar coisas de fora e esconder isso de muitas formas
+ * (CDATA, prefixo de namespace, <set>, escape de CSS, outra codificação). Um filtro por padrões de texto
+ * não dá garantia, e um limpador confiável exigiria um DOM completo no servidor. Projetos antigos com SVG
+ * continuam abrindo, mas a imagem não entra no site nem no ZIP.
  */
-export function problemaNoSvg(texto: string): string | null {
-  const t = texto.replace(/<!--[\s\S]*?-->/g, '');
-  if (/<script[\s>/]/i.test(t)) return 'O SVG tem script.';
-  if (/\son[a-z]+\s*=/i.test(t)) return 'O SVG tem ação ligada a evento (on…=).';
-  if (/javascript\s*:/i.test(t)) return 'O SVG tem endereço javascript:.';
-  if (/<(foreignObject|iframe|embed|object|audio|video)[\s>/]/i.test(t)) return 'O SVG embute outro conteúdo.';
-  if (/<!(DOCTYPE|ENTITY)/i.test(t)) return 'O SVG tem DOCTYPE ou ENTITY.';
-  for (const m of t.matchAll(/(?:xlink:)?href\s*=\s*["']([^"']*)["']/gi))
-    if (!(m[1] ?? '').trim().startsWith('#')) return 'O SVG aponta para fora do próprio arquivo.';
-  if (/url\(\s*(?!["']?#)/i.test(t)) return 'O SVG carrega algo de fora em url(…).';
-  if (/@import/i.test(t)) return 'O SVG importa estilo de fora.';
-  return null;
-}
+export const SVG_RECUSADO =
+  'SVG não é aceito, por segurança: ele pode conter código. Exporte a imagem como PNG ou WebP e envie de novo.';
+export const imagemSegura = (i: Pick<Imagem, 'tipo'>) => i.tipo !== 'svg';
 
 const extensao = (nome: string) => /\.[a-z0-9]+$/i.exec(nome)?.[0].toLowerCase() ?? '';
 
@@ -59,14 +50,12 @@ export function conferirImagem(
   if (b.length > MAX_IMAGEM) return falha('A imagem passa de 4 MB. Reduza e tente de novo.');
   const ext = extensao(nome);
   const pelaExtensao = (Object.keys(TIPOS_IMAGEM) as TipoImagem[]).find((t) => TIPOS_IMAGEM[t].extensoes.includes(ext));
-  if (!pelaExtensao) return falha('Use JPG, PNG, WebP ou SVG.');
+  if (pelaExtensao === 'svg') return falha(SVG_RECUSADO);
+  if (!pelaExtensao) return falha('Use JPG, PNG ou WebP.');
   const tipo = tipoPeloConteudo(b);
   if (!tipo) return falha(`O arquivo diz ser ${ext} mas o conteúdo não é uma imagem conhecida.`);
+  if (tipo === 'svg') return falha(SVG_RECUSADO);
   if (tipo !== pelaExtensao) return falha(`O arquivo diz ser ${ext} mas o conteúdo é ${tipo.toUpperCase()}.`);
-  if (tipo === 'svg') {
-    const problema = problemaNoSvg(new TextDecoder().decode(b));
-    if (problema) return falha(`${problema} Por segurança, este SVG não foi aceito.`);
-  }
   return { ok: true, tipo };
 }
 
@@ -85,10 +74,11 @@ export function lugaresDeImagem(ofertas: number): [string, string][] {
 
 /** Só entra no site a imagem com texto alternativo, ou marcada como decorativa. */
 export const imagemPronta = (i: Imagem) => i.decorativa || i.alt.trim().length > 0;
-export const imagemUsada = (i: Imagem) => imagemPronta(i) && i.lugar !== 'nenhum';
+export const imagemUsada = (i: Imagem) => imagemSegura(i) && imagemPronta(i) && i.lugar !== 'nenhum';
 
 export function avisosDaImagem(i: Imagem): string[] {
   const r: string[] = [];
+  if (!imagemSegura(i)) r.push(`Esta imagem é SVG e não entra no site. ${SVG_RECUSADO}`);
   if (!imagemPronta(i))
     r.push('Falta o texto alternativo. Sem ele a imagem não entra no site. Se for só enfeite, marque como decorativa.');
   if (!i.licenca.trim()) r.push('A licença está em branco. Confirme que você pode usar esta imagem antes de publicar.');

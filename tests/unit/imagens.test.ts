@@ -5,7 +5,7 @@ import {
   conferirImagem,
   creditosDasImagens,
   imagemOk,
-  problemaNoSvg,
+  imagemUsada,
   tipoPeloConteudo,
 } from '../../src/core/imagens.ts';
 import { analisarBrief, briefVazio } from '../../src/core/brief.ts';
@@ -39,15 +39,10 @@ test('imagens: reconhece o tipo pelo conteúdo', () => {
   assert.equal(tipoPeloConteudo(new TextEncoder().encode('<html><body>oi')), null);
 });
 
-test('imagens: aceita JPG, PNG, WebP e SVG limpo', () => {
+test('imagens: aceita JPG, PNG e WebP', () => {
   assert.deepEqual(conferirImagem('a.png', PNG), { ok: true, tipo: 'png' });
   assert.deepEqual(conferirImagem('a.JPEG', JPG), { ok: true, tipo: 'jpg' });
   assert.deepEqual(conferirImagem('a.webp', WEBP), { ok: true, tipo: 'webp' });
-  assert.deepEqual(conferirImagem('a.svg', svg('<defs><linearGradient id="g"/></defs><rect fill="url(#g)"/>')), {
-    ok: true,
-    tipo: 'svg',
-  });
-  assert.deepEqual(conferirImagem('a.svg', svg('<use href="#forma"/>')), { ok: true, tipo: 'svg' });
 });
 
 test('imagens: recusa tipo falso, vazio, grande e formato não aceito', () => {
@@ -58,29 +53,39 @@ test('imagens: recusa tipo falso, vazio, grande e formato não aceito', () => {
   };
   assert.match(falha('foto.png', new TextEncoder().encode('MZ executável')), /não é uma imagem conhecida/);
   assert.match(falha('foto.jpg', PNG), /conteúdo é PNG/);
-  assert.match(falha('foto.svg', new TextEncoder().encode('<html><script>x</script>')), /não é uma imagem/);
-  assert.match(falha('foto.gif', PNG), /Use JPG, PNG, WebP ou SVG/);
+  assert.match(falha('foto.gif', PNG), /Use JPG, PNG ou WebP/);
   assert.match(falha('foto.png', new Uint8Array()), /vazio/);
   assert.match(falha('foto.png', new Uint8Array(4 * 1024 * 1024 + 1)), /4 MB/);
 });
 
-test('imagens: recusa SVG com script, evento, link externo ou conteúdo embutido', () => {
-  for (const [corpo, motivo] of [
-    ['<script>alert(1)</script>', /script/],
-    ['<SCRIPT src="x.js"/>', /script/],
-    ['<rect onload="alert(1)"/>', /evento/],
-    ['<a href="javascript:alert(1)"><rect/></a>', /fora|javascript/],
-    ['<image href="https://exemplo.com/a.png"/>', /fora do próprio arquivo/],
-    ['<image xlink:href="data:image/png;base64,AAAA"/>', /fora do próprio arquivo/],
-    ['<foreignObject><div/></foreignObject>', /embute/],
-    ['<style>@import "https://x/a.css";</style>', /url|importa/],
-    ['<rect style="fill:url(https://x/y)"/>', /url/],
-  ] as const)
-    assert.match(problemaNoSvg(new TextDecoder().decode(svg(corpo))) ?? '', motivo, corpo);
-  const r = conferirImagem('a.svg', new TextEncoder().encode('<!DOCTYPE svg [<!ENTITY x "y">]><svg>&x;</svg>'));
-  assert.equal(r.ok, false);
-  // Comentário não esconde nada nem gera falso alarme.
-  assert.equal(problemaNoSvg('<svg><!-- <script> --><rect/></svg>'), null);
+test('imagens: todo SVG é recusado, limpo ou não, com qualquer nome', () => {
+  // Inclui formas que passavam pelo filtro antigo por padrões de texto.
+  for (const corpo of [
+    '<rect/>',
+    '<script>alert(1)</script>',
+    '<desc><![CDATA[<!--]]></desc><script>alert(1)</script><desc><![CDATA[-->]]></desc>',
+    '<s:script xmlns:s="http://www.w3.org/2000/svg">alert(1)</s:script>',
+    '<a><set attributeName="href" to="&#x6A;avascript:alert(1)"/><text>x</text></a>',
+    '<image><animate attributeName="href" to="https://exemplo.invalid/p.png"/></image>',
+    String.raw`<style>rect{fill:u\72 l(https://exemplo.invalid/x)}</style>`,
+  ])
+    for (const nome of ['a.svg', 'a.png', 'a.jpg'])
+      assert.equal(conferirImagem(nome, svg(corpo)).ok, false, `${nome}: ${corpo}`);
+  const r = conferirImagem('a.svg', svg('<rect/>'));
+  assert.match(r.ok ? '' : r.erro, /SVG não é aceito, por segurança/);
+});
+
+test('imagens: projeto antigo com SVG abre, avisa e não usa a imagem', () => {
+  const antiga = img({ tipo: 'svg', arquivo: `${'b'.repeat(32)}.svg`, lugar: 'oferta-1' });
+  assert.ok(imagemOk(antiga), 'o projeto salvo continua válido');
+  assert.equal(imagemUsada(antiga), false);
+  assert.match(avisosDaImagem(antiga).join(' '), /SVG e não entra no site/);
+  const b = { ...briefVazio(), nome: 'Padaria', oferta: 'Pão', conteudo: 'Pão de casa' };
+  const d = proporDirecoes(analisarBrief(b).efetivo, 0);
+  const p = escolherDirecao({ ...novoProjeto('p-svg', 'x'), brief: b, direcoes: d }, d[0]!, 'v', 'x');
+  const site = gerarArquivos(analisarBrief(b).efetivo, p.escolhida!, p.site!, [antiga]);
+  assert.doesNotMatch(Object.values(site).join(''), /\.svg"/);
+  assert.doesNotMatch(creditosDasImagens([antiga]), /\.svg/);
 });
 
 test('imagens: texto alternativo obrigatório; decorativa sai com alt vazio; licença em branco avisa', () => {

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { cp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
 import { unzipSync } from 'fflate';
@@ -522,30 +523,46 @@ test('lixeira na tela: lista, restaura idêntico e apaga de vez com confirmaçã
   await mkdir(path.dirname(arq), { recursive: true });
   await writeFile(arq, original);
   const { p, erros } = await pagina();
+  // Tempo curto por passo: se algo travar, a falha diz qual passo foi, em vez de estourar os 30 s padrão.
+  p.setDefaultTimeout(10_000);
   const tecla = async (nome: string | RegExp, k = 'Enter') => {
     const b = p.getByRole('button', { name: nome });
     await b.focus();
     await b.press(k);
   };
   await tecla('Mover para a lixeira: Projeto Lixo');
-  const ver = p.locator('.lixeira summary');
+  const secao = p.locator('section[aria-labelledby="titulo-lixeira"]');
+  const ver = secao.locator('summary');
+  const aberta = () =>
+    p.waitForFunction(() => document.querySelector('section[aria-labelledby="titulo-lixeira"] details')?.hasAttribute('open'));
+  const focoNoTitulo = async (passo: string) => {
+    try {
+      await p.waitForFunction(() => document.activeElement?.id === 'titulo-lixeira');
+    } catch {
+      const onde = await p.evaluate(() => document.activeElement?.outerHTML.slice(0, 80));
+      assert.fail(`${passo}: o foco ficou em ${onde}`);
+    }
+  };
   await ver.waitFor();
   await ver.focus();
   await ver.press('Enter');
-  const item = p.locator('.lixeira li', { hasText: 'Projeto Lixo' });
+  await aberta();
+  const item = secao.locator('li', { hasText: 'Projeto Lixo' });
   await item.getByText(/^Excluído em \d{2}\/\d{2}\/\d{4}/).waitFor();
   await axe(p, 'lixeira aberta');
   await tecla(/^Restaurar Projeto Lixo/);
   await item.waitFor({ state: 'detached' });
   await p.getByRole('button', { name: 'Mover para a lixeira: Projeto Lixo' }).waitFor();
   assert.equal(await readFile(arq, 'utf8'), original, 'volta idêntico');
-  await p.waitForFunction(() => document.activeElement?.id === 'titulo-lixeira');
+  await focoNoTitulo('depois de restaurar');
 
   await tecla('Mover para a lixeira: Projeto Lixo');
-  if (!(await p.locator('.lixeira details').evaluate((d) => (d as HTMLDetailsElement).open))) {
+  await ver.waitFor();
+  if (!(await secao.locator('details').evaluate((d) => (d as HTMLDetailsElement).open))) {
     await ver.focus();
     await ver.press('Enter');
   }
+  await aberta();
   await tecla(/^Apagar de vez Projeto Lixo/);
   const janela = p.getByRole('dialog', { name: 'Apagar “Projeto Lixo” de vez?' });
   await janela.waitFor();
@@ -558,7 +575,7 @@ test('lixeira na tela: lista, restaura idêntico e apaga de vez com confirmaçã
   await confirmar.focus();
   await confirmar.press('Enter');
   await item.waitFor({ state: 'detached' });
-  await p.waitForFunction(() => document.activeElement?.id === 'titulo-lixeira');
+  await focoNoTitulo('depois de apagar de vez');
   const restos = await readdir(path.join(tmp, 'dados', 'lixeira'));
   assert.ok(!restos.some((n) => n.startsWith('p-lixeira-')), 'arquivo apagado');
   assert.deepEqual(erros, []);
@@ -590,12 +607,16 @@ test('imagens próprias: envio, texto alternativo, uso na prévia, ZIP com créd
     mimeType: 'image/svg+xml',
     buffer: Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'),
   });
-  await p.getByText(/O SVG tem script/).waitFor();
+  await p.getByText(/SVG não é aceito, por segurança/).waitFor();
   await arquivo.setInputFiles({ name: 'forno.png', mimeType: 'image/png', buffer: png });
   const item = p.locator('.imagem-item', { hasText: 'forno.png' });
   await item.waitFor();
   await item.getByText('Sem texto alternativo, a imagem não entra no site.').waitFor();
   await item.getByText('A licença está em branco.', { exact: false }).waitFor();
+  // A mesma imagem de novo é recusada, com o nome da que já está no projeto.
+  await arquivo.setInputFiles({ name: 'repetida.png', mimeType: 'image/png', buffer: png });
+  await p.getByText('Esta imagem já está no projeto (forno.png).').waitFor();
+  assert.equal(await p.locator('.imagem-item').count(), 1);
   await axe(p, 'aba de imagens');
   await item.getByLabel('Onde entra').selectOption('oferta-1');
   await item.getByLabel('Texto alternativo (obrigatório)').fill('Forno de lenha aceso');
@@ -628,5 +649,143 @@ test('imagens próprias: envio, texto alternativo, uso na prévia, ZIP com créd
     erros.filter((e) => !/415/.test(e)),
     [],
   );
+  await p.context().close();
+});
+
+test('lista do Git: mostra o arquivo mudado depois do git add, sem rodar o git pela tela', {
+  timeout: 90_000,
+}, async (t) => {
+  const site = path.join(tmp, 'site-git');
+  await mkdir(site, { recursive: true });
+  await writeFile(path.join(site, 'index.html'), '<!doctype html><html lang="pt"><title>Git</title><p>um</p></html>\n');
+  await writeFile(path.join(site, 'outro.html'), '<!doctype html><html lang="pt"><title>Outro</title><p>a</p></html>\n');
+  try {
+    const git = (...a: string[]) => execFileSync('git', ['-c', 'core.autocrlf=false', ...a], { cwd: site, stdio: 'pipe' });
+    git('init', '-q');
+    git('add', '.');
+  } catch {
+    t.skip('git não está disponível para montar o repositório do teste');
+    return;
+  }
+  // Mesmo tamanho, conteúdo diferente: o caso que a versão antiga deixava passar.
+  await writeFile(path.join(site, 'index.html'), '<!doctype html><html lang="pt"><title>Git</title><p>do</p></html>\n');
+  const { p, erros } = await pagina();
+  p.setDefaultTimeout(15_000);
+  await p.getByRole('button', { name: 'Revisar um site existente' }).click();
+  await p.getByLabel('Caminho da pasta').fill(site);
+  await p.getByRole('button', { name: 'Revisar', exact: true }).click();
+  await p.getByRole('heading', { name: 'Resultado', exact: true }).waitFor({ timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelector('.andamento')?.textContent === '', null, { timeout: 60_000 });
+  const resumo = p.locator('.git-mudados summary');
+  assert.equal((await resumo.textContent())?.trim(), 'Arquivos do Git alterados e ainda não adicionados (1)');
+  await resumo.focus();
+  await resumo.press('Enter');
+  assert.deepEqual(await p.locator('.git-mudados li').allTextContents(), ['index.html']);
+  await p.locator('.git-mudados').getByText(/sem rodar o git/).waitFor();
+  await axe(p, 'lista do Git');
+  await foto(p, '06c-lista-git');
+  assert.deepEqual(
+    erros.filter((e) => !/Content Security|404/.test(e)),
+    [],
+  );
+  await p.context().close();
+});
+
+test('parar: interrompe de verdade, volta o foco e a revisão antiga não sobrescreve a nova', {
+  timeout: 120_000,
+}, async () => {
+  const lenta = path.join(tmp, 'site-lento');
+  const rapida = path.join(tmp, 'site-rapido');
+  await mkdir(lenta, { recursive: true });
+  await mkdir(rapida, { recursive: true });
+  for (let i = 0; i < 8; i++)
+    await writeFile(
+      path.join(lenta, `antiga-${i}.html`),
+      `<!doctype html><html lang="pt"><title>A${i}</title><img src="a${i}.png"></html>`,
+    );
+  await writeFile(
+    path.join(rapida, 'nova.html'),
+    '<!doctype html><html lang="pt"><title>Nova</title><img src="n.png"></html>',
+  );
+  const { p, erros } = await pagina();
+  p.setDefaultTimeout(15_000);
+  const andamento = p.locator('.andamento');
+  const revisar = p.getByRole('button', { name: 'Revisar', exact: true });
+  const anuncio = () => p.locator('#anuncio').textContent();
+  await p.getByRole('button', { name: 'Revisar um site existente' }).click();
+  const campo = p.getByLabel('Caminho da pasta');
+
+  // 1. Parar durante a medição.
+  await campo.fill(lenta);
+  await revisar.click();
+  await p.waitForFunction(() => /^Medindo/.test(document.querySelector('.andamento')?.textContent ?? ''), null, {
+    timeout: 60_000,
+  });
+  await p.getByRole('button', { name: 'Parar' }).click();
+  await p.waitForFunction(() => document.querySelector('.andamento')?.textContent === '');
+  await p.waitForFunction(() => document.activeElement?.textContent?.trim() === 'Revisar');
+  await p.waitForFunction(() => /Revisão interrompida/.test(document.getElementById('anuncio')?.textContent ?? ''));
+  assert.match((await anuncio()) ?? '', /Nada foi alterado/);
+  // A medição antiga não continua escondida: o andamento fica vazio.
+  await p.waitForTimeout(1500);
+  assert.equal(await andamento.textContent(), '');
+  assert.equal(await p.getByRole('button', { name: 'Parar' }).count(), 0);
+
+  // 2. Recomeçar com outra pasta: só ela aparece.
+  await campo.fill(rapida);
+  await revisar.click();
+  await p.getByRole('heading', { name: 'Resultado', exact: true }).waitFor({ timeout: 60_000 });
+  await p.waitForFunction(() => document.querySelector('.andamento')?.textContent === '', null, { timeout: 60_000 });
+  const texto = () => p.locator('main').innerText();
+  assert.match(await texto(), /nova\.html/);
+  assert.doesNotMatch(await texto(), /antiga-\d\.html/);
+
+  // 3. Revisar de novo e parar: o resultado que está na tela continua sendo o da pasta nova.
+  await p.getByRole('button', { name: 'Revisar de novo' }).click();
+  await p.getByRole('button', { name: 'Parar' }).click();
+  await p.waitForFunction(() => document.querySelector('.andamento')?.textContent === '');
+  await p.waitForTimeout(1500);
+  assert.doesNotMatch(await texto(), /antiga-\d\.html/);
+  await axe(p, 'revisão parada');
+  assert.deepEqual(
+    erros.filter((e) => !/Content Security|404/.test(e)),
+    [],
+  );
+  await p.context().close();
+});
+
+test('imagens sem uso: lista com tamanho, pede confirmação e só então apaga', { timeout: 60_000 }, async () => {
+  const pasta = path.join(tmp, 'dados', 'imagens');
+  await mkdir(pasta, { recursive: true });
+  const velha = path.join(pasta, `${'e'.repeat(32)}.png`);
+  await writeFile(velha, Buffer.alloc(300_000));
+  const ontem = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
+  await utimes(velha, ontem, ontem);
+  const { p, erros } = await pagina();
+  p.setDefaultTimeout(15_000);
+  const secao = p.locator('section[aria-labelledby="titulo-imagens-sem-uso"]');
+  await secao.getByRole('button', { name: 'Procurar imagens sem uso' }).click();
+  const resumo = secao.locator('summary');
+  assert.equal((await resumo.textContent())?.trim(), '1 imagem(ns) sem uso, 0,3 MB');
+  await resumo.click();
+  await secao.locator('li', { hasText: `${'e'.repeat(32)}.png` }).waitFor();
+  await axe(p, 'imagens sem uso');
+  await secao.getByRole('button', { name: 'Apagar imagens sem uso' }).click();
+  const janela = p.getByRole('dialog');
+  await janela.getByText(/não podem ser recuperados/).waitFor();
+  // Cancelar não apaga nada.
+  await janela.getByRole('button', { name: 'Cancelar' }).click();
+  await janela.waitFor({ state: 'detached' });
+  assert.ok((await readdir(pasta)).includes(path.basename(velha)));
+  await secao.getByRole('button', { name: 'Apagar imagens sem uso' }).click();
+  await janela.getByRole('button', { name: 'Apagar de vez' }).click();
+  await secao.getByText('Nenhuma imagem sem uso.').waitFor();
+  await p.waitForFunction(() => document.activeElement?.id === 'titulo-imagens-sem-uso');
+  assert.ok(!(await readdir(pasta)).includes(path.basename(velha)));
+  await axe(p, 'imagens sem uso apagadas');
+  // Com o mouse sobre um projeto, o texto cinza do botão continua legível (antes o hover usava transparência).
+  await p.locator('.projetos .projeto').first().hover();
+  await axe(p, 'projeto com o mouse em cima');
+  assert.deepEqual(erros, []);
   await p.context().close();
 });

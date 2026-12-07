@@ -43,7 +43,7 @@ test('JSX: tudo é hipótese, sem correção, e o aviso diz que é antes de comp
 test('JSX: expressão com => e componente com ponto não quebram a leitura', () => {
   const h = jsxParaHtml('<button onClick={() => { if (a > b) f(); }}\n  aria-label="Fechar"><Icone.X /></button>');
   assert.equal(h.split('\n').length, 2, 'linhas preservadas');
-  assert.match(h, /<button onClick="x"\n {2}aria-label="Fechar"><x-icone-x \/><\/button>/);
+  assert.match(h, /<button onClick="x"\n {2}aria-label="Fechar"><x-icone-x ><\/x-icone-x><\/button>/);
   assert.deepEqual(regras('b.jsx', '<button onClick={() => fechar()}><Icone.X /></button>\n'), [
     'controle-sem-nome:1',
   ]);

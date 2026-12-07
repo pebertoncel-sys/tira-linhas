@@ -31,6 +31,11 @@ export function Imagens({ e }: { e: Estado }) {
     setEnviando(true);
     try {
       const r = await api.enviarImagem(f.name, await lerBase64(f));
+      // O arquivo é guardado pelo conteúdo: o mesmo arquivo duas vezes no projeto só confundiria.
+      if (imagens.some((i) => i.arquivo === r.arquivo)) {
+        setErro(`Esta imagem já está no projeto (${imagens.find((i) => i.arquivo === r.arquivo)?.nome}).`);
+        return;
+      }
       const livre = lugares.find(([l]) => l !== 'nenhum' && !imagens.some((i) => i.lugar === l))?.[0] ?? 'nenhum';
       const nova: Imagem = {
         id: novoId().replace(/^p-/, 'i-'),
@@ -42,7 +47,12 @@ export function Imagens({ e }: { e: Estado }) {
         licenca: '',
         lugar: livre,
       };
-      e.mudar((x) => ({ ...x, imagens: [...(x.imagens ?? []), nova] }));
+      // O limite vale também se dois envios terminarem juntos.
+      e.mudar((x) => {
+        const atuais = x.imagens ?? [];
+        if (atuais.length >= MAX_IMAGENS || atuais.some((i) => i.arquivo === nova.arquivo)) return x;
+        return { ...x, imagens: [...atuais, nova] };
+      });
       anunciar(`Imagem “${nova.nome}” enviada. Escreva o texto alternativo e a licença.`);
     } catch (x) {
       setErro((x as Error).message);
@@ -60,14 +70,14 @@ export function Imagens({ e }: { e: Estado }) {
   return (
     <div class="imagens">
       <p class="ajuda">
-        JPG, PNG, WebP ou SVG, até 4 MB. A imagem fica só neste computador. Ela substitui o desenho no lugar escolhido;
+        JPG, PNG ou WebP, até 4 MB. SVG não é aceito, por segurança. A imagem fica só neste computador. Ela substitui o desenho no lugar escolhido;
         nem toda composição mostra imagem na abertura.
       </p>
       <label class={enviando ? 'botao-arquivo ocupado' : 'botao-arquivo'}>
         {enviando ? 'Enviando…' : 'Enviar imagem'}
         <input
           type="file"
-          accept=".jpg,.jpeg,.png,.webp,.svg,image/jpeg,image/png,image/webp,image/svg+xml"
+          accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
           disabled={enviando}
           onChange={(x) => {
             const f = x.currentTarget.files?.[0];

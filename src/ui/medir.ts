@@ -2,8 +2,9 @@ import type { Relatorio } from '../audit/navegador.ts';
 import { ORIGEM_PREVIA } from './api.ts';
 
 /** Abre a página em um quadro isolado, na largura pedida, e espera a medição. */
-export function medirPagina(base: string, pagina: string, largura: number): Promise<Relatorio> {
+export function medirPagina(base: string, pagina: string, largura: number, sinal?: AbortSignal): Promise<Relatorio> {
   return new Promise((ok, falha) => {
+    if (sinal?.aborted) return falha(new Error('interrompida'));
     const id = crypto.randomUUID();
     const antes = document.activeElement;
     const q = document.createElement('iframe');
@@ -17,8 +18,15 @@ export function medirPagina(base: string, pagina: string, largura: number): Prom
     const fim = () => {
       removeEventListener('message', ouvir);
       clearTimeout(relogio);
+      sinal?.removeEventListener('abort', parar);
+      // Só devolve o foco se ele ficou no quadro ou se perdeu; não tira a pessoa de onde ela foi.
+      const perdido = document.activeElement === q || document.activeElement === document.body;
       q.remove();
-      if (antes instanceof HTMLElement) antes.focus({ preventScroll: true });
+      if (perdido && antes instanceof HTMLElement && antes.isConnected) antes.focus({ preventScroll: true });
+    };
+    const parar = () => {
+      fim();
+      falha(new Error('interrompida'));
     };
     const ouvir = (e: MessageEvent) => {
       if (e.origin !== ORIGEM_PREVIA || e.source !== q.contentWindow || e.data?.id !== id) return;
@@ -31,6 +39,7 @@ export function medirPagina(base: string, pagina: string, largura: number): Prom
       falha(new Error('a página não respondeu em 25 segundos'));
     }, 25_000);
     addEventListener('message', ouvir);
+    sinal?.addEventListener('abort', parar);
     document.body.append(q);
   });
 }

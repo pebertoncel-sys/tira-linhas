@@ -27,7 +27,6 @@ interface Novo {
   correcao?: Omit<Correcao, 'id' | 'arquivo' | 'hash'>;
 }
 
-const linhaDe = (texto: string, pos: number) => texto.slice(0, pos).split('\n').length;
 const curto = (s: string, n = 140) => {
   const x = s.replace(/\s+/g, ' ').trim();
   return x.length > n ? `${x.slice(0, n)}…` : x;
@@ -39,8 +38,56 @@ const outroCharset = (s: string) => {
   return m !== null && !/^utf-?8$/i.test(m[1] as string);
 };
 
+/** Início de cada linha, calculado uma vez por arquivo: achar a linha de um achado fica rápido. */
+function indiceDeLinhas(texto: string): (pos: number) => number {
+  const inicios = [0];
+  for (let i = texto.indexOf('\n'); i >= 0; i = texto.indexOf('\n', i + 1)) inicios.push(i + 1);
+  return (pos) => {
+    let [a, b] = [0, inicios.length - 1];
+    while (a < b) {
+      const m = (a + b + 1) >> 1;
+      if ((inicios[m] as number) <= pos) a = m;
+      else b = m - 1;
+    }
+    return a + 1;
+  };
+}
+
+/** Depois disto, a mesma regra no mesmo arquivo vira um resumo: milhares de achados iguais não ajudam. */
+export const MAX_POR_REGRA = 50;
+
 function fabrica(arq: ArquivoLido, saida: Achado[]) {
+  const linha = indiceDeLinhas(arq.texto);
+  const contagem = new Map<string, number>();
+  const resumos = new Map<string, Achado>();
   return (a: Novo) => {
+    const n = (contagem.get(a.regra) ?? 0) + 1;
+    contagem.set(a.regra, n);
+    if (n > MAX_POR_REGRA) {
+      const evidencia = `Mais ${n - MAX_POR_REGRA} ocorrência(s) desta regra neste arquivo não foram listadas.`;
+      const r = resumos.get(a.regra);
+      if (r) r.evidencia = evidencia;
+      else {
+        const novo: Achado = {
+          id: `${a.regra}-mais-${hashTexto(arq.caminho).toString(36)}`,
+          regra: a.regra,
+          titulo: `${a.titulo} (mais casos)`,
+          area: a.area,
+          prioridade: a.prioridade,
+          situacao: a.situacao ?? 'confirmado',
+          confianca: a.confianca ?? 'alta',
+          arquivo: arq.caminho,
+          linha: null,
+          evidencia,
+          impacto: a.impacto,
+          recomendacao: a.recomendacao,
+          origem: 'codigo',
+        };
+        resumos.set(a.regra, novo);
+        saida.push(novo);
+      }
+      return;
+    }
     const id = `${a.regra}-${hashTexto(`${arq.caminho}|${a.inicio ?? 0}|${a.evidencia}`).toString(36)}`;
     saida.push({
       id,
@@ -51,7 +98,7 @@ function fabrica(arq: ArquivoLido, saida: Achado[]) {
       situacao: a.situacao ?? 'confirmado',
       confianca: a.confianca ?? 'alta',
       arquivo: arq.caminho,
-      linha: a.inicio === undefined ? null : linhaDe(arq.texto, a.inicio),
+      linha: a.inicio === undefined ? null : linha(a.inicio),
       evidencia: a.evidencia,
       impacto: a.impacto,
       recomendacao: a.recomendacao,

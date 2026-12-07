@@ -38,7 +38,7 @@
 | Preact + Vite                   | Interface pequena (cerca de 47 KB comprimidos)                            | Menos componentes prontos que React |
 | HTML e CSS puros na entrega     | Qualquer pessoa abre e edita                                              | Não gera React                      |
 | Prévia em outra porta           | O navegador trata como outra origem                                       | Duas portas                         |
-| Não rodar Git na pasta revisada | Um filtro no `.git/config` executaria comandos. Achado pela revisão de QA | A lista de mudanças vem de `server/git.ts`, que lê `.git/index` como arquivo e compara tamanho, data e SHA-1. Com filtro na pasta, pode marcar arquivo sem mudança |
+| Não rodar Git na pasta revisada | Um filtro no `.git/config` executaria comandos. Achado pela revisão de QA | A lista de mudanças vem de `server/git.ts`, que lê `.git/index` como arquivo e compara o SHA-1 do conteúdo, com limites de tamanho e tempo. O que passa do limite aparece como “não conferido”. Com filtro na pasta, pode marcar arquivo sem mudança |
 | Fontes dentro do pacote         | Sem pedido a serviço externo                                              | Instalação maior                    |
 | `playwright-core` só para teste | Usa o navegador instalado                                                 | Precisa de Chrome ou Edge           |
 
@@ -49,4 +49,7 @@
 - Gravação em arquivo temporário e troca de uma vez. Correções em fila.
 - Cada correção confere a impressão digital do arquivo, guarda cópia e só troca o trecho mostrado.
 - Projeto excluído vai para `dados/lixeira`. Apagar de vez exige `confirmo: true`, além da janela de confirmação.
-- Imagem enviada: tipo conferido pelo conteúdo; SVG com script, evento, `javascript:`, conteúdo embutido, ENTITY ou referência externa é recusado.
+- Imagem enviada: tipo conferido pelo conteúdo; SVG recusado. Filtrar SVG por expressões não é confiável. Imagem repetida é recusada; o total guardado tem limite de 500 MB.
+- Imagens sem uso: o servidor refaz a lista antes de apagar, só apaga nomes válidos e exige `confirmo: true`. Imagens das últimas 24 horas não entram.
+- Prévia da pasta revisada: `.svg` vai com `Content-Security-Policy: sandbox`.
+- Revisão de pasta: orçamento de bytes e tempo, limite de pastas e profundidade, atalhos não seguidos. Parar cancela o pedido; o servidor para quando a conexão fecha.

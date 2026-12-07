@@ -10,7 +10,7 @@ import { conferirProjeto } from '../src/core/projeto.ts';
 import type { Projeto } from '../src/core/tipos.ts';
 import { caminhoSeguro, ErroUsuario, impressao, RAIZ } from './caminhos.ts';
 import { exportarZip } from './exportar.ts';
-import { guardarImagem } from './imagens.ts';
+import { apagarImagensSemUso, guardarImagem, imagensSemUso } from './imagens.ts';
 import { abrirPasta, desfazerCorrecao, fazerCorrecao, revisarPasta, type Sessao, verCorrecao } from './pasta.ts';
 import { criarServidorPrevia, registrarPrevia, TIPOS } from './previa.ts';
 import {
@@ -67,6 +67,8 @@ const encerrar = (s: Server) =>
     s.closeAllConnections();
   });
 
+const MAX_SESSOES = 20;
+
 export interface Aplicacao {
   url: string;
   previa: string;
@@ -89,10 +91,17 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
     return s;
   };
 
-  async function api(req: IncomingMessage, rota: string): Promise<unknown> {
+  /** Guarda só as sessões mais recentes: cada uma ocupa memória com os achados. */
+  const guardarSessao = (codigo: string, s: Sessao) => {
+    sessoes.set(codigo, s);
+    while (sessoes.size > MAX_SESSOES) sessoes.delete(sessoes.keys().next().value as string);
+  };
+
+  async function api(req: IncomingMessage, rota: string, sinal: AbortSignal): Promise<unknown> {
     const id = /^projetos\/([a-z0-9-]+)$/.exec(rota)?.[1];
     if (req.method === 'GET' && rota === 'projetos') return listarProjetos();
     if (req.method === 'GET' && rota === 'lixeira') return listarLixeira();
+    if (req.method === 'GET' && rota === 'imagens/sem-uso') return imagensSemUso();
     if (req.method === 'GET' && id) return lerProjeto(id);
     if (req.method === 'PUT' && id) return gravarProjeto(id, await corpo(req));
     if (req.method === 'DELETE' && id) return moverParaLixeira(id).then(() => ({ ok: true }));
@@ -104,6 +113,8 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
         return { ok: true };
       case 'imagens':
         return guardarImagem(texto(c.nome, 'nome do arquivo'), texto(c.dados, 'conteúdo da imagem'));
+      case 'imagens/sem-uso/apagar':
+        return { apagadas: await apagarImagensSemUso(c.arquivos, c.confirmo) };
       case 'lixeira/restaurar':
         await restaurarDaLixeira(texto(c.item, 'item'));
         return { ok: true };
@@ -122,9 +133,9 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
       case 'revisar/pasta': {
         const raiz = await abrirPasta(texto(c.pasta, 'pasta'));
         const s: Sessao = { raiz, achados: [], feitas: [] };
-        const r = await revisarPasta(s);
+        const r = await revisarPasta(s, { sinal });
         const codigo = randomBytes(12).toString('base64url');
-        sessoes.set(codigo, s);
+        guardarSessao(codigo, s);
         return { sessao: codigo, raiz, base: `${base}/${registrarPrevia({ raiz })}/`, ...r };
       }
       case 'revisar/html': {
@@ -146,7 +157,7 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
         };
       }
       case 'revisar/de-novo':
-        return revisarPasta(sessao(c.sessao));
+        return revisarPasta(sessao(c.sessao), { sinal });
       case 'correcao/ver':
         return verCorrecao(sessao(c.sessao), texto(c.id, 'correção'), texto(c.texto ?? '', 'texto'));
       case 'correcao/aplicar': {
@@ -188,7 +199,13 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
       const url = new URL(req.url ?? '/', origens()[0]);
       if (url.pathname.startsWith('/api/')) {
         if (!autorizado(req)) return json(403, { erro: 'Acesso recusado. Recarregue a página.' });
-        const r = await api(req, url.pathname.slice(5));
+        // Se a pessoa parar (ou fechar a aba), a conexão fecha e a leitura da pasta para no próximo arquivo.
+        const controle = new AbortController();
+        res.once('close', () => {
+          if (!res.writableFinished) controle.abort();
+        });
+        const r = await api(req, url.pathname.slice(5), controle.signal);
+        if (controle.signal.aborted) return;
         if (Buffer.isBuffer(r)) {
           res.writeHead(200, { ...cab, 'Content-Type': 'application/zip' });
           return res.end(r);
@@ -203,6 +220,7 @@ export async function iniciar(porta = 0): Promise<Aplicacao> {
       res.writeHead(200, { ...cab, 'Content-Type': TIPOS[path.extname(arq)] ?? 'application/octet-stream' });
       return res.end(dados);
     } catch (e) {
+      if (res.destroyed) return;
       if (e instanceof ErroUsuario) return json(e.status, { erro: e.message });
       if (e instanceof URIError) return json(400, { erro: 'Endereço inválido.' });
       console.error(e);

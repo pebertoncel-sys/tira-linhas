@@ -1,15 +1,27 @@
 /**
- * Lista os arquivos que mudaram desde o último `git add`/commit, lendo o índice do Git como arquivo.
- * Não executa o git nem nada da pasta: filtros, hooks e configurações dela nunca rodam.
- * Por isso a lista é aproximada quando há filtro ou conversão de fim de linha.
+ * Lista os arquivos já registrados no Git cujo conteúdo na pasta difere do índice: as mudanças
+ * ainda não adicionadas com `git add`. Lê `.git/index` como arquivo; não executa o git nem nada
+ * da pasta (filtros, hooks, configurações).
+ *
+ * Não mostra: mudanças já adicionadas (diferença entre índice e último commit), arquivos novos fora
+ * do Git, mudança só de permissão e arquivos ocultos (começando com ponto). Quando não dá para
+ * conferir um arquivo, ele vai para `naoConferidos`: nunca é tratado como sem mudança.
  */
 import { createHash } from 'node:crypto';
-import { readFile, stat } from 'node:fs/promises';
+import { lstat, readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
 const MAX_INDICE = 32 * 1024 * 1024;
 const MAX_CONFERIR = 3000;
-const MAX_HASH = 1.5 * 1024 * 1024;
+/** Um arquivo maior que isto não é lido: vai para "não conferido". */
+export const MAX_ARQUIVO_GIT = 64 * 1024 * 1024;
+/** Soma do que é lido para comparar conteúdo, numa revisão. */
+export const ORCAMENTO_GIT = 256 * 1024 * 1024;
+/** Tempo máximo comparando conteúdo; o resto vai para "não conferido". */
+export const TEMPO_GIT_MS = 15_000;
+
+const TIPO_LINK = 0o120000;
+const TIPO_SUBMODULO = 0o160000;
 
 export interface EntradaIndice {
   caminho: string;
@@ -18,17 +30,28 @@ export interface EntradaIndice {
   tamanho: number;
   sha: string;
   estagio: number;
+  modo: number;
+  /** skip-worktree: o arquivo fica fora da pasta de propósito (checkout parcial). */
+  foraDaPasta: boolean;
+}
+
+export interface Indice {
+  entradas: EntradaIndice[];
+  /** Assinaturas das extensões do índice, como "TREE" ou "link" (índice dividido). */
+  extensoes: string[];
 }
 
 export interface MudancasGit {
   mudados: string[];
   apagados: string[];
+  /** Arquivos que podem ter mudado, mas não foram conferidos (tamanho, orçamento, tempo ou erro). */
+  naoConferidos: string[];
   /** Por que a lista pode estar incompleta ou não existe. */
   avisos: string[];
 }
 
-/** Lê o índice nas versões 2 e 3, com SHA-1. Devolve null se o formato não for esse. */
-export function lerIndice(b: Buffer): EntradaIndice[] | null {
+/** Lê o índice nas versões 2 e 3, com SHA-1. Devolve null se o formato não for esse ou estiver cortado. */
+export function lerIndice(b: Buffer): Indice | null {
   if (b.length < 12 || b.toString('latin1', 0, 4) !== 'DIRC') return null;
   const versao = b.readUInt32BE(4);
   if (versao !== 2 && versao !== 3) return null;
@@ -37,90 +60,181 @@ export function lerIndice(b: Buffer): EntradaIndice[] | null {
   let p = 12;
   for (let k = 0; k < total; k++) {
     if (p + 62 > b.length) return null;
-    const segundos = b.readUInt32BE(p + 8);
-    const nanos = b.readUInt32BE(p + 12);
-    const tamanho = b.readUInt32BE(p + 36);
-    const sha = b.toString('hex', p + 40, p + 60);
     const flags = b.readUInt16BE(p + 60);
     const estendido = versao === 3 && (flags & 0x4000) !== 0;
+    if (estendido && p + 64 > b.length) return null;
+    const flags2 = estendido ? b.readUInt16BE(p + 62) : 0;
     const inicioNome = p + 62 + (estendido ? 2 : 0);
     const fimNome = b.indexOf(0, inicioNome);
     if (fimNome < 0) return null;
     entradas.push({
       caminho: b.toString('utf8', inicioNome, fimNome),
-      segundos,
-      nanos,
-      tamanho,
-      sha,
+      segundos: b.readUInt32BE(p + 8),
+      nanos: b.readUInt32BE(p + 12),
+      modo: b.readUInt32BE(p + 24),
+      tamanho: b.readUInt32BE(p + 36),
+      sha: b.toString('hex', p + 40, p + 60),
       estagio: (flags >> 12) & 3,
+      foraDaPasta: (flags2 & 0x4000) !== 0,
     });
     // Cada entrada tem de 1 a 8 bytes nulos no fim, para fechar múltiplo de 8.
     const usado = fimNome - p;
     p += usado + 8 - (usado % 8);
+    if (p > b.length) return null;
   }
-  return entradas;
+  // Extensões: assinatura de 4 letras e tamanho; os últimos 20 bytes são o SHA-1 do índice.
+  const extensoes: string[] = [];
+  while (p + 8 <= b.length - 20) {
+    const tam = b.readUInt32BE(p + 4);
+    extensoes.push(b.toString('latin1', p, p + 4));
+    p += 8 + tam;
+  }
+  return { entradas, extensoes };
 }
 
 const shaDoBlob = (conteudo: Buffer) =>
   createHash('sha1').update(`blob ${conteudo.length}\0`).update(conteudo).digest('hex');
 
-/** Compara o índice com os arquivos da pasta, como o `git status` faz, sem executar nada. */
-export async function mudancasGit(raiz: string): Promise<MudancasGit> {
-  const vazio = (aviso: string): MudancasGit => ({ mudados: [], apagados: [], avisos: [aviso] });
-  const pastaGit = path.join(raiz, '.git');
-  const info = await stat(pastaGit).catch(() => null);
-  if (!info) return vazio('');
-  if (!info.isDirectory()) return vazio('Esta pasta é um worktree ou submódulo do Git; a lista de mudanças não foi lida.');
-  const config = await readFile(path.join(pastaGit, 'config'), 'utf8').catch(() => '');
-  if (/objectformat\s*=\s*sha256/i.test(config))
-    return vazio('O repositório usa SHA-256; a lista de mudanças não foi lida.');
-  const arqIndice = path.join(pastaGit, 'index');
-  const infoIndice = await stat(arqIndice).catch(() => null);
-  if (!infoIndice) return vazio('');
-  if (infoIndice.size > MAX_INDICE) return vazio('O índice do Git é grande demais; a lista de mudanças não foi lida.');
-  const entradas = lerIndice(await readFile(arqIndice));
-  if (!entradas) return vazio('Formato do índice do Git não reconhecido; a lista de mudanças não foi lida.');
-
-  const r: MudancasGit = { mudados: [], apagados: [], avisos: [] };
-  const indiceSeg = Math.floor(infoIndice.mtimeMs / 1000);
-  const conflitos = new Set(entradas.filter((e) => e.estagio !== 0).map((e) => e.caminho));
-  r.mudados.push(...conflitos);
-  const normais = entradas.filter((e) => e.estagio === 0 && !conflitos.has(e.caminho));
-  if (normais.length > MAX_CONFERIR)
-    r.avisos.push(`Só os primeiros ${MAX_CONFERIR} de ${normais.length} arquivos do Git foram conferidos.`);
-  for (const e of normais.slice(0, MAX_CONFERIR)) {
-    // Caminho do índice nunca sai da pasta nem entra em pasta oculta.
-    if (e.caminho.split('/').some((parte) => parte === '..' || parte.startsWith('.') || !parte)) continue;
-    const arq = path.join(raiz, ...e.caminho.split('/'));
-    const s = await stat(arq, { bigint: true }).catch(() => null);
-    if (!s?.isFile()) {
-      if (!s) r.apagados.push(e.caminho);
-      continue;
-    }
-    const seg = Number(s.mtimeNs / 1_000_000_000n);
-    const nanos = Number(s.mtimeNs % 1_000_000_000n);
-    const mesmoTamanho = Number(s.size) === e.tamanho;
-    // Data e tamanho iguais bastam, salvo se o arquivo mudou no mesmo segundo em que o índice foi gravado.
-    if (mesmoTamanho && seg === e.segundos && (e.nanos === 0 || nanos === e.nanos) && seg < indiceSeg) continue;
-    if (Number(s.size) > MAX_HASH) {
-      if (!mesmoTamanho) r.mudados.push(e.caminho);
-      continue;
-    }
-    const conteudo = await readFile(arq).catch(() => null);
-    if (conteudo && shaDoBlob(conteudo) !== e.sha && shaDoBlob(semCrlf(conteudo)) !== e.sha)
-      r.mudados.push(e.caminho);
-  }
-  // CRLF já é comparado das duas formas; filtro e outras conversões não dá para imitar sem rodar nada.
-  const regras = config + (await gitattributes(raiz));
-  if (r.mudados.length && /\[filter|filter\s*=|working-tree-encoding|\bident\b/i.test(regras))
-    r.avisos.push('A pasta usa filtro do Git; algum arquivo pode aparecer como mudado sem ter mudado.');
-  r.mudados.sort();
-  r.apagados.sort();
-  return r;
-}
-
 /** O que o Git guarda quando converte CRLF em LF (core.autocrlf). */
 const semCrlf = (b: Buffer) =>
   b.includes('\r\n') ? Buffer.from(b.toString('latin1').replace(/\r\n/g, '\n'), 'latin1') : b;
 
-const gitattributes = (raiz: string) => readFile(path.join(raiz, '.gitattributes'), 'utf8').catch(() => '');
+/**
+ * Caminho do índice que pode ser mostrado: relativo, sem "..", sem barra invertida nem dois-pontos
+ * (no Windows, "a\..\..\x" sairia da pasta e "a:b" abriria um fluxo alternativo).
+ */
+export function caminhoDoIndiceValido(c: string): boolean {
+  if (!c || c.length > 4096 || /[\\:\0]/.test(c) || c.startsWith('/')) return false;
+  return c.split('/').every((parte) => parte && parte !== '.' && parte !== '..');
+}
+const oculto = (c: string) => c.split('/').some((parte) => parte.startsWith('.'));
+
+/** Compara o índice com os arquivos da pasta, como o `git status` faz, sem executar nada. */
+export interface LimitesGit {
+  maxArquivo?: number;
+  orcamento?: number;
+  tempoMs?: number;
+  agora?: () => number;
+  sinal?: AbortSignal;
+}
+
+export async function mudancasGit(raiz: string, limites: LimitesGit = {}): Promise<MudancasGit> {
+  const {
+    maxArquivo = MAX_ARQUIVO_GIT,
+    orcamento = ORCAMENTO_GIT,
+    tempoMs = TEMPO_GIT_MS,
+    agora = Date.now,
+    sinal,
+  } = limites;
+  const r: MudancasGit = { mudados: [], apagados: [], naoConferidos: [], avisos: [] };
+  const parar = (aviso: string) => ({ ...r, avisos: [aviso] });
+  const pastaGit = path.join(raiz, '.git');
+  const info = await lstat(pastaGit).catch(() => null);
+  if (!info) return r;
+  if (!info.isDirectory())
+    return parar('Esta pasta é um worktree ou submódulo do Git; a lista de mudanças não foi lida.');
+  const config = await readFile(path.join(pastaGit, 'config'), 'utf8').catch(() => '');
+  if (/objectformat\s*=\s*sha256/i.test(config))
+    return parar('O repositório usa SHA-256; a lista de mudanças não foi lida.');
+  const arqIndice = path.join(pastaGit, 'index');
+  const infoIndice = await stat(arqIndice).catch(() => null);
+  if (!infoIndice) return r;
+  if (infoIndice.size > MAX_INDICE) return parar('O índice do Git é grande demais; a lista de mudanças não foi lida.');
+  const indice = lerIndice(await readFile(arqIndice));
+  if (!indice)
+    return parar('Formato do índice do Git não reconhecido (por exemplo, versão 4); a lista de mudanças não foi lida.');
+  if (indice.extensoes.includes('link'))
+    return parar('O índice do Git está dividido em dois arquivos; a lista de mudanças não foi lida.');
+
+  const validas = indice.entradas.filter((e) => caminhoDoIndiceValido(e.caminho));
+  if (validas.length < indice.entradas.length)
+    r.avisos.push(`${indice.entradas.length - validas.length} caminho(s) estranhos no índice do Git foram ignorados.`);
+  const conflitos = new Set(validas.filter((e) => e.estagio !== 0).map((e) => e.caminho));
+  r.mudados.push(...[...conflitos].filter((c) => !oculto(c)));
+  const normais = validas.filter((e) => e.estagio === 0 && !conflitos.has(e.caminho));
+  const ocultos = normais.filter((e) => oculto(e.caminho)).length;
+  if (ocultos) r.avisos.push(`${ocultos} arquivo(s) oculto(s) do Git, começando com ponto, não foram conferidos.`);
+  const especiais = normais.filter(
+    (e) => !oculto(e.caminho) && ((e.modo & 0o170000) === TIPO_LINK || (e.modo & 0o170000) === TIPO_SUBMODULO),
+  ).length;
+  if (especiais) r.avisos.push(`${especiais} atalho(s) ou submódulo(s) do Git não foram conferidos.`);
+  const alvo = normais.filter(
+    (e) => !oculto(e.caminho) && !e.foraDaPasta && (e.modo & 0o170000) !== TIPO_LINK && (e.modo & 0o170000) !== TIPO_SUBMODULO,
+  );
+  if (alvo.length > MAX_CONFERIR)
+    r.avisos.push(`Só os primeiros ${MAX_CONFERIR} de ${alvo.length} arquivos do Git foram conferidos.`);
+
+  const raizReal = path.resolve(raiz);
+  const indiceSeg = Math.floor(infoIndice.mtimeMs / 1000);
+  const inicio = agora();
+  let lidos = 0;
+  for (const e of alvo.slice(0, MAX_CONFERIR)) {
+    if (sinal?.aborted) throw new Error('interrompida');
+    const arq = path.resolve(raizReal, ...e.caminho.split('/'));
+    if (!arq.startsWith(raizReal + path.sep)) continue;
+    // lstat: atalho na pasta não é seguido para fora dela.
+    const s = await lstat(arq, { bigint: true }).catch((x: NodeJS.ErrnoException) => (x.code === 'ENOENT' ? null : x));
+    if (s instanceof Error) {
+      r.naoConferidos.push(e.caminho);
+      continue;
+    }
+    if (!s) {
+      r.apagados.push(e.caminho);
+      continue;
+    }
+    if (!s.isFile()) {
+      // Virou pasta ou atalho: mudou de tipo.
+      r.mudados.push(e.caminho);
+      continue;
+    }
+    const tamanho = Number(s.size);
+    const seg = Number(s.mtimeNs / 1_000_000_000n);
+    const nanos = Number(s.mtimeNs % 1_000_000_000n);
+    // O índice guarda o tamanho em 32 bits.
+    const mesmoTamanho = tamanho % 2 ** 32 === e.tamanho;
+    // Data e tamanho iguais bastam, salvo se o arquivo mudou no mesmo segundo em que o índice foi gravado.
+    if (mesmoTamanho && seg === e.segundos && (e.nanos === 0 || nanos === e.nanos) && seg < indiceSeg) continue;
+    if (tamanho > maxArquivo || lidos + tamanho > orcamento || agora() - inicio > tempoMs) {
+      r.naoConferidos.push(e.caminho);
+      continue;
+    }
+    const conteudo = await readFile(arq).catch(() => null);
+    if (!conteudo) {
+      r.naoConferidos.push(e.caminho);
+      continue;
+    }
+    lidos += conteudo.length;
+    if (shaDoBlob(conteudo) !== e.sha && shaDoBlob(semCrlf(conteudo)) !== e.sha) r.mudados.push(e.caminho);
+  }
+  if (r.naoConferidos.length)
+    r.avisos.push(
+      `${r.naoConferidos.length} arquivo(s) do Git não foram conferidos (grandes demais, sem acesso ou fora do tempo) e podem ter mudado.`,
+    );
+  // CRLF já é comparado das duas formas; filtro e outras conversões não dá para imitar sem rodar nada.
+  if (r.mudados.length && (await usaFiltro(raizReal, config, indice.entradas)))
+    r.avisos.push('A pasta usa filtro do Git (por exemplo, Git LFS); algum arquivo pode aparecer como mudado sem ter mudado.');
+  r.mudados.sort();
+  r.apagados.sort();
+  r.naoConferidos.sort();
+  return r;
+}
+
+/** Procura filtro na configuração, em .git/info/attributes e em todo .gitattributes registrado no índice. */
+async function usaFiltro(raiz: string, config: string, entradas: EntradaIndice[]): Promise<boolean> {
+  const regra = /\[filter|filter\s*=|working-tree-encoding|\bident\b/i;
+  if (regra.test(config)) return true;
+  const arquivos = [
+    path.join(raiz, '.git', 'info', 'attributes'),
+    ...entradas
+      .filter((e) => caminhoDoIndiceValido(e.caminho) && e.caminho.split('/').at(-1) === '.gitattributes')
+      .slice(0, 200)
+      .map((e) => path.resolve(raiz, ...e.caminho.split('/'))),
+  ];
+  for (const a of arquivos) {
+    if (!a.startsWith(raiz + path.sep)) continue;
+    const s = await lstat(a).catch(() => null);
+    if (!s?.isFile() || s.size > 1024 * 1024) continue;
+    if (regra.test(await readFile(a, 'utf8').catch(() => ''))) return true;
+  }
+  return false;
+}

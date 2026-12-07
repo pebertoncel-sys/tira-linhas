@@ -20,7 +20,7 @@ const site = path.join(tmp, 'site');
 let app: Aplicacao;
 let token = '';
 
-type R = { status: number; corpo: any; bruto: Buffer };
+type R = { status: number; corpo: any; bruto: Buffer; cab: Record<string, unknown> };
 function pedir(
   metodo: string,
   rota: string,
@@ -47,7 +47,7 @@ function pedir(
           } catch {
             /* texto */
           }
-          ok({ status: s.statusCode ?? 0, corpo, bruto });
+          ok({ status: s.statusCode ?? 0, corpo, bruto, cab: s.headers });
         });
       },
     );
@@ -242,6 +242,40 @@ test('revisão: JSX, Vue e SCSS são lidos como hipótese; Svelte e PHP ficam no
   assert.deepEqual(await readFile(path.join(d, 'src', 'base.scss')), antes);
 });
 
+test('prévia: SVG aberto direto vem em sandbox, sem script nem busca externa', async () => {
+  const d = path.join(tmp, 'site-svg');
+  await mkdir(d, { recursive: true });
+  await writeFile(path.join(d, 'index.html'), '<!doctype html><html lang="pt"><title>t</title><img src="logo.svg" alt="x">');
+  await writeFile(path.join(d, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+  const r = (await post('revisar/pasta', { pasta: d })).corpo;
+  const svg = await pedir('GET', 'logo.svg', undefined, {}, r.base);
+  assert.equal(svg.status, 200);
+  assert.match(String(svg.cab['content-security-policy']), /^sandbox; default-src 'none'/);
+  const html = await pedir('GET', 'index.html', undefined, {}, r.base);
+  assert.doesNotMatch(String(html.cab['content-security-policy']), /sandbox/, 'páginas continuam como antes');
+});
+
+test('revisão: pedido cancelado no meio não derruba o servidor e o próximo funciona', async () => {
+  const d = path.join(tmp, 'site-cancelar');
+  await mkdir(d, { recursive: true });
+  for (let i = 0; i < 200; i++) await writeFile(path.join(d, `p${i}.html`), '<img src="x.png">'.repeat(200));
+  await new Promise<void>((ok) => {
+    const r = request(new URL('/api/revisar/pasta', app.url), {
+      method: 'POST',
+      headers: { 'x-tira-linhas': token, 'content-type': 'application/json' },
+    });
+    r.on('error', () => ok());
+    r.end(JSON.stringify({ pasta: d }));
+    setTimeout(() => {
+      r.destroy();
+      ok();
+    }, 30);
+  });
+  const depois = await post('revisar/pasta', { pasta: site });
+  assert.equal(depois.status, 200);
+  assert.ok(depois.corpo.sessao);
+});
+
 test('revisão de código colado: sem correção em arquivo', async () => {
   const r = (await post('revisar/html', { html: '<!doctype html><html><body><img src="x.png"></body></html>' })).corpo;
   assert.ok(r.achados.length > 2 && r.achados.every((a: Achado) => !a.correcao));
@@ -401,7 +435,7 @@ test('imagens: recusa tipo falso, SVG com script e envio corrompido', async () =
   assert.equal(jpgComoPng.status, 415);
   const script = await post('imagens', { nome: 'a.svg', dados: b64('<svg><script>alert(1)</script></svg>') });
   assert.equal(script.status, 415);
-  assert.match(script.corpo.erro, /script/);
+  assert.match(script.corpo.erro, /SVG não é aceito/);
   assert.equal((await post('imagens', { nome: 'a.png', dados: '%%%' })).status, 400);
   assert.equal((await post('imagens', { nome: 'a.png' })).status, 400);
   const guardadas = await readdir(path.join(tmp, 'dados', 'imagens'));

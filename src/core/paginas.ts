@@ -1,7 +1,7 @@
 import { arte } from './arte.ts';
 import { ESTILOS, SCRIPT } from './estilos.ts';
 import { ACAO } from './setores.ts';
-import { imagemPronta } from './imagens.ts';
+import { imagemPronta, imagemSegura } from './imagens.ts';
 import type { Arquivos, BriefEfetivo, Direcao, Imagem, ItemSecao, Secao, Site } from './tipos.ts';
 import { tokensCss, tokensJson } from './tokens.ts';
 
@@ -20,7 +20,7 @@ interface Ctx {
 const desenho = (c: Ctx, k: number) => arte(c.d.motivo, c.d.paleta, c.d.semente + k * 101);
 /** A imagem da pessoa, se houver uma pronta para o lugar; senão, o desenho gerado. */
 function img(c: Ctx, k: number, classe = 'img', lugar = ''): string {
-  const i = lugar ? c.imagens.find((x) => x.lugar === lugar && imagemPronta(x)) : undefined;
+  const i = lugar ? c.imagens.find((x) => x.lugar === lugar && imagemPronta(x) && imagemSegura(x)) : undefined;
   if (!i) return `<div class="${classe}">${desenho(c, k)}</div>`;
   const alt = i.decorativa ? '' : esc(i.alt.trim());
   return `<div class="${classe} propria"><img src="imagens/${esc(i.arquivo)}" alt="${alt}" loading="lazy" decoding="async"></div>`;

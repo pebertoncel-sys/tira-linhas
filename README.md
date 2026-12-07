@@ -49,6 +49,9 @@ npm run test:e2e
 - **Não há IA.** Os textos são simples e as direções saem de sete composições. Duas pessoas com briefings parecidos podem receber ideias parecidas.
 - **Teste automático acha só uma parte dos problemas.** Sem achado não quer dizer site acessível.
 - A revisão corrige HTML e CSS. JSX, Vue, SCSS e LESS são lidos antes de compilar e só geram hipóteses, sem correção. Svelte, Astro, PHP e scripts não são lidos.
+- Imagens em SVG não são aceitas, por segurança. Use JPG, PNG ou WebP.
+- A lista do Git compara a pasta com o que foi adicionado (`git add`) sem rodar o git. Arquivos novos, ocultos e o que já foi adicionado não aparecem. Arquivo grande demais ou repositório em formato que o Tira-linhas não lê aparece como aviso.
+- Em pasta grande, a revisão lê até 48 MB e por até 30 s, começando pelo `index.html` da raiz, e avisa o que ficou de fora.
 - Formulários do protótipo são simulação. Nada é enviado.
 - Testado só no Windows, com Chrome e Edge. Firefox, Safari, macOS e Linux não foram testados.
 - A contagem de problemas não mede beleza. A nota de design em [docs/RUBRICA.md](docs/RUBRICA.md) é opinião.
