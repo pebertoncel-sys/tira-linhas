@@ -11,7 +11,7 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado de 2026-12-05 até a segunda rodada de 2026-12-07    |
 | `biome ci` (2026-12-07, terceira rodada)             | Passa depois da correção mecânica; antes, 32 erros e 2 avisos, os do CI de `7d86106` |
 | `npm run typecheck`                                  | Passou                                                                               |
-| `npm test`                                           | 141 de 141 (2026-12-07, terceira rodada, depois do item 22)                          |
+| `npm test`                                           | 147 de 147 (2026-12-07, depois do limite das prévias)                                |
 | `npm run build`                                      | Passou                                                                               |
 | `npm run test:e2e`                                   | 35 de 35 no Chrome 158 e 35 de 35 no Edge (2026-12-07, terceira rodada)              |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado                                   |
@@ -95,6 +95,27 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Vi as capturas `variacao-*` do Cartaz, do Mapa e da Coluna. No Cartaz, “Sobre” dividido punha um terceiro desenho seguido; troquei a opção por nota na margem. Não vi as capturas das outras composições.
 - Resultado: typecheck sem erro; 101 de 101; 29 de 29 no Chrome 158, incluindo a distinção. Edge não repetido.
 
+## Item 16 do backlog, 2026-12-07: memória das prévias
+
+Causa confirmada: `vivas` (`server/previa.ts`) limitava só a quantidade, em 40. Origens: site gerado do protótipo (só textos; imagens e fontes são lidas do disco a cada pedido), código colado (até 6 MB, limite do corpo do pedido) e pasta (só o caminho).
+
+Uso observado: site gerado de 48 mil a 120 mil caracteres (9 a 20 arquivos, quatro composições, conteúdo curto e com 300 itens), de 0,1 a 0,25 MB estimados; código colado máximo, cerca de 12 MB estimados.
+
+Mudança: orçamento estimado de 32 MB para todas as prévias, além do limite de 40; sai a usada há mais tempo; a recém-registrada nunca sai. Estimativa, não medição: 2 bytes por caractere de nomes e textos, mais 64 bytes por arquivo e 200 por prévia; prévia de pasta conta só o caminho. O total é somado de novo a cada registro, sem contador acumulado. Uma prévia maior que o orçamento sozinha é recusada com 413 e mensagem, sem endereço; pela API isso não acontece hoje, porque o corpo do pedido já é limitado a 6 MB. A tela mostra esses erros no aviso de erro existente, com `role="alert"`. O acesso renova a ordem antes de qualquer espera: um pedido em andamento quando a prévia sai termina com o arquivo inteiro, e ela não volta para a lista. O isolamento da prévia (outra porta, CSP, Host) não mudou. Escolha de 32 MB e não 64 MB: cabem dois códigos colados máximos ou as 40 prévias de sites gerados; o custo é que código colado grande e antigo sai antes e mostra “Esta prévia não existe mais. Gere de novo.”.
+
+Testes: `tests/unit/previa.test.ts` (6): orçamento em bytes, menos usada, limite de quantidade, recusa acima do orçamento, prévia de pasta e pedido em andamento durante o descarte (o descarte é disparado no evento `request` do servidor, depois que ele já achou a prévia). Com o código anterior, o teste do orçamento reprovou (a mais antiga ainda respondia 200). Cada parte da correção desfeita sozinha faz um teste reprovar (5 de 5: orçamento, renovar ao usar, recusa, quantidade, renovar só depois da leitura).
+
+Medição (mesma máquina das outras; Node 26.13.1; `--expose-gc`; heap mais memória externa depois do coletor; 3 execuções, valores iguais nas três; textos criados com `JSON.parse`, como chegam pela API):
+
+| Cenário                                         | Antes                               | Depois                                         |
+| ----------------------------------------------- | ----------------------------------- | ---------------------------------------------- |
+| 40 códigos colados de 1 milhão de caracteres    | 38,2 MB retidos, 40 prévias         | 15,4 MB, 16 prévias, 32,0 MB estimados         |
+| 40 códigos colados de 5,9 milhões de caracteres | cerca de 225 MB retidos, 40 prévias | cerca de 11,4 MB, 2 prévias, 23,6 MB estimados |
+
+A estimativa fica no dobro do medido porque esses textos são ASCII (1 byte por caractere no V8); com acentos fora do Latin-1, chegaria perto. RSS não foi medido.
+
+Verificações: typecheck; `npm test` 147 de 147; build; `biome ci` sem erros (2 avisos antigos); navegador 35 de 35 no Chrome e 35 de 35 no Edge; `git diff --check`.
+
 ## Item 22 do backlog, 2026-12-07: caminho de rede
 
 Escolhido entre os limites restantes por ser o de maior valor e menor risco: o app promete só ler o computador da pessoa, e `abrirPasta` (`server/pasta.ts`), única entrada de caminho da tela e da linha de comando, aceitava `\\servidor\pasta`. `path.isAbsolute` aceita caminho UNC, e o `realpath` já fazia o acesso pela rede.
@@ -145,7 +166,7 @@ Correção do biome, pedida depois do relatório: `biome check --write` em `src`
 Limites conhecidos, não resolvidos:
 
 - O código colado (até 6 MB, um arquivo) ainda é analisado de uma vez.
-- As prévias (`vivas`) ainda não têm limite em bytes.
+- As prévias (`vivas`) ainda não tinham limite em bytes; resolvido depois, ver “Item 16 do backlog: memória das prévias”.
 - Achados do navegador de arquivos cujos achados de código foram resumidos podem aparecer de novo na lista.
 - Depois de aplicar ou desfazer uma correção, a lista volta aos 200 primeiros.
 - O orçamento de 64 MB é uma estimativa pelo tamanho dos textos, não medição da memória.

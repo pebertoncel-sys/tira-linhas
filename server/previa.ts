@@ -31,13 +31,50 @@ export const TIPOS: Record<string, string> = {
 
 /** Na prévia do protótipo, imagens/… vem da pasta de imagens guardadas. */
 type Origem = { memoria: Record<string, string> } | { raiz: string };
-const vivas = new Map<string, Origem>();
+/** A ordem do Map é a do uso: a primeira é a usada há mais tempo. */
+const vivas = new Map<string, { origem: Origem; peso: number }>();
 
-/** Registra um site para ser mostrado. O endereço tem um código que não dá para adivinhar. */
-export function registrarPrevia(o: Origem): string {
+export const MAX_PREVIAS = 40;
+/**
+ * Memória estimada para todas as prévias juntas. Um site gerado fica entre 0,1 e 0,25 MB estimados; um código
+ * colado de 6 MB (o maior que a API aceita), perto de 12 MB. Cabem dois desses, ou as 40 prévias de sites gerados.
+ */
+export const ORCAMENTO_PREVIAS = 32 * 1024 * 1024;
+
+/**
+ * Estimativa, não medição: 2 bytes por caractere (o máximo de uma string no V8) nos nomes e textos guardados, mais
+ * um tanto fixo por arquivo e por prévia. Prévia de pasta guarda só o caminho; os arquivos são lidos a cada pedido.
+ */
+export function pesoPrevia(o: Origem): number {
+  if ('raiz' in o) return 200 + o.raiz.length * 2;
+  let n = 200;
+  for (const [nome, texto] of Object.entries(o.memoria)) n += 64 + (nome.length + texto.length) * 2;
+  return n;
+}
+
+/** Quantas prévias estão guardadas e quanto pesam, pela mesma estimativa. */
+export function previasVivas(): { quantidade: number; bytes: number } {
+  let bytes = 0;
+  for (const v of vivas.values()) bytes += v.peso;
+  return { quantidade: vivas.size, bytes };
+}
+
+/**
+ * Registra um site para ser mostrado. O endereço tem um código que não dá para adivinhar. Tira as prévias usadas há
+ * mais tempo até caber no número e no orçamento; a que acabou de entrar nunca sai. Maior que o orçamento sozinha:
+ * é recusada antes de ter endereço.
+ */
+export function registrarPrevia(o: Origem, orcamento = ORCAMENTO_PREVIAS, max = MAX_PREVIAS): string {
+  const peso = pesoPrevia(o);
+  if (peso > orcamento)
+    throw new ErroUsuario(
+      `Este conteúdo é grande demais para a prévia (cerca de ${Math.ceil(peso / 1024 / 1024)} MB; o limite é ${Math.floor(orcamento / 1024 / 1024)} MB). Divida a página em partes menores.`,
+      413,
+    );
   const codigo = randomBytes(18).toString('base64url');
-  vivas.set(codigo, o);
-  while (vivas.size > 40) vivas.delete(vivas.keys().next().value as string);
+  vivas.set(codigo, { origem: o, peso });
+  // O total é somado de novo a cada volta (no máximo 40 prévias): não há contador que possa sair do certo.
+  while (vivas.size > max || previasVivas().bytes > orcamento) vivas.delete(vivas.keys().next().value as string);
   return codigo;
 }
 
@@ -81,13 +118,13 @@ export function criarServidorPrevia(origemApp: () => string[]): Server {
       if (req.method !== 'GET' && req.method !== 'HEAD') return fim(405, 'A prévia só mostra páginas.');
       const url = new URL(req.url ?? '/', `http://${host}`);
       const [, codigo = '', ...resto] = decodeURIComponent(url.pathname).split('/');
-      const o = vivas.get(codigo);
-      if (o) {
-        // Quem está em uso vai para o fim da fila de descarte.
-        vivas.delete(codigo);
-        vivas.set(codigo, o);
-      }
-      if (!o) return fim(404, 'Esta prévia não existe mais. Gere de novo.');
+      const viva = vivas.get(codigo);
+      if (!viva) return fim(404, 'Esta prévia não existe mais. Gere de novo.');
+      // Quem está em uso vai para o fim da fila de descarte. Isto acontece antes de qualquer espera: se a prévia sair
+      // enquanto o arquivo é lido, este pedido termina com o que já tem, e ela não volta para a lista.
+      vivas.delete(codigo);
+      vivas.set(codigo, viva);
+      const o = viva.origem;
       let rel = resto.join('/');
       if (rel === '__tl/axe.js' || rel === '__tl/medidor.js') {
         const arq = rel.endsWith('axe.js') ? 'node_modules/axe-core/axe.min.js' : 'server/probe.js';
