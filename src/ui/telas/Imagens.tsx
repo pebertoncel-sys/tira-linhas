@@ -70,8 +70,8 @@ export function Imagens({ e }: { e: Estado }) {
   return (
     <div class="imagens">
       <p class="ajuda">
-        JPG, PNG ou WebP, até 4 MB. SVG não é aceito, por segurança. A imagem fica só neste computador. Ela substitui o desenho no lugar escolhido;
-        nem toda composição mostra imagem na abertura.
+        JPG, PNG ou WebP, até 4 MB. SVG não é aceito, por segurança. A imagem fica só neste computador. Ela substitui o
+        desenho no lugar escolhido; nem toda composição mostra imagem na abertura.
       </p>
       <label class={enviando ? 'botao-arquivo ocupado' : 'botao-arquivo'}>
         {enviando ? 'Enviando…' : 'Enviar imagem'}

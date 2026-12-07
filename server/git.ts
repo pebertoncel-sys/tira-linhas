@@ -159,7 +159,11 @@ export async function mudancasGit(raiz: string, limites: LimitesGit = {}): Promi
   ).length;
   if (especiais) r.avisos.push(`${especiais} atalho(s) ou submódulo(s) do Git não foram conferidos.`);
   const alvo = normais.filter(
-    (e) => !oculto(e.caminho) && !e.foraDaPasta && (e.modo & 0o170000) !== TIPO_LINK && (e.modo & 0o170000) !== TIPO_SUBMODULO,
+    (e) =>
+      !oculto(e.caminho) &&
+      !e.foraDaPasta &&
+      (e.modo & 0o170000) !== TIPO_LINK &&
+      (e.modo & 0o170000) !== TIPO_SUBMODULO,
   );
   if (alvo.length > MAX_CONFERIR)
     r.avisos.push(`Só os primeiros ${MAX_CONFERIR} de ${alvo.length} arquivos do Git foram conferidos.`);
@@ -212,7 +216,9 @@ export async function mudancasGit(raiz: string, limites: LimitesGit = {}): Promi
     );
   // CRLF já é comparado das duas formas; filtro e outras conversões não dá para imitar sem rodar nada.
   if (r.mudados.length && (await usaFiltro(raizReal, config, indice.entradas)))
-    r.avisos.push('A pasta usa filtro do Git (por exemplo, Git LFS); algum arquivo pode aparecer como mudado sem ter mudado.');
+    r.avisos.push(
+      'A pasta usa filtro do Git (por exemplo, Git LFS); algum arquivo pode aparecer como mudado sem ter mudado.',
+    );
   r.mudados.sort();
   r.apagados.sort();
   r.naoConferidos.sort();

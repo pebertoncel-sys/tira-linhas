@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import type { Browser, Page } from 'playwright-core';
 import { analisarBrief, briefVazio } from '../../src/core/brief.ts';
 import { PARTIDOS, proporDirecoes } from '../../src/core/direcoes.ts';
@@ -183,9 +183,12 @@ test('páginas internas: axe sem violação e controles dentro da tela, em toda 
         // Na Coluna, abaixo de 940px, todas as seções da página interna começam na mesma margem.
         if (partido === 'coluna' && tela < 940) {
           const margens: number[] = await p.evaluate(() =>
-            [...document.querySelectorAll('main > .secao > .miolo')].map((m) => Math.round(m.getBoundingClientRect().left)),
+            [...document.querySelectorAll('main > .secao > .miolo')].map((m) =>
+              Math.round(m.getBoundingClientRect().left),
+            ),
           );
-          if (new Set(margens).size > 1) achados.push(`coluna ${pagina} ${tela}px margens diferentes: ${margens.join(', ')}`);
+          if (new Set(margens).size > 1)
+            achados.push(`coluna ${pagina} ${tela}px margens diferentes: ${margens.join(', ')}`);
         }
         // Capturas para a revisão visual, nas quatro larguras do teste de distinção.
         for (const l of tela === 320 ? [320, 375] : [tela]) {

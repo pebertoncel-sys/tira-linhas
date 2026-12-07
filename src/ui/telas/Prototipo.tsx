@@ -429,8 +429,8 @@ function EditorSecao(p: {
         />
         {s.desatualizada && (
           <p class="ajuda">
-            O pedido mudou depois que você travou. Ao destravar, o texto será atualizado. Para manter este texto,
-            deixe travada ou edite antes.
+            O pedido mudou depois que você travou. Ao destravar, o texto será atualizado. Para manter este texto, deixe
+            travada ou edite antes.
           </p>
         )}
         {s.tipo !== 'hero' && (

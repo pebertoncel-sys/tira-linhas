@@ -3,8 +3,8 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import { unzipSync } from 'fflate';
 import type { Browser, Page } from 'playwright-core';
 import { novoProjeto } from '../../src/core/projeto.ts';
@@ -502,7 +502,10 @@ test('nome antigo no texto editado: lista, troca um, troca todos e desfaz', { ti
   const aviso = p.locator('.aviso', { hasText: 'O nome mudou para “Forno Novo”' });
   await aviso.getByText('ainda aparece em 2 lugares').waitFor();
   await axe(p, 'aviso do nome antigo');
-  await aviso.getByRole('button', { name: /^Trocar em / }).nth(1).click();
+  await aviso
+    .getByRole('button', { name: /^Trocar em / })
+    .nth(1)
+    .click();
   await aviso.getByText('ainda aparece em 1 lugar').waitFor();
   assert.equal(
     await item().getByLabel('Texto').inputValue(),
@@ -539,7 +542,9 @@ test('lixeira na tela: lista, restaura idêntico e apaga de vez com confirmaçã
   const secao = p.locator('section[aria-labelledby="titulo-lixeira"]');
   const ver = secao.locator('summary');
   const aberta = () =>
-    p.waitForFunction(() => document.querySelector('section[aria-labelledby="titulo-lixeira"] details')?.hasAttribute('open'));
+    p.waitForFunction(() =>
+      document.querySelector('section[aria-labelledby="titulo-lixeira"] details')?.hasAttribute('open'),
+    );
   const focoNoTitulo = async (passo: string) => {
     try {
       await p.waitForFunction(() => document.activeElement?.id === 'titulo-lixeira');
@@ -663,9 +668,13 @@ test('lista do Git: mostra o arquivo mudado depois do git add, sem rodar o git p
   const site = path.join(tmp, 'site-git');
   await mkdir(site, { recursive: true });
   await writeFile(path.join(site, 'index.html'), '<!doctype html><html lang="pt"><title>Git</title><p>um</p></html>\n');
-  await writeFile(path.join(site, 'outro.html'), '<!doctype html><html lang="pt"><title>Outro</title><p>a</p></html>\n');
+  await writeFile(
+    path.join(site, 'outro.html'),
+    '<!doctype html><html lang="pt"><title>Outro</title><p>a</p></html>\n',
+  );
   try {
-    const git = (...a: string[]) => execFileSync('git', ['-c', 'core.autocrlf=false', ...a], { cwd: site, stdio: 'pipe' });
+    const git = (...a: string[]) =>
+      execFileSync('git', ['-c', 'core.autocrlf=false', ...a], { cwd: site, stdio: 'pipe' });
     git('init', '-q');
     git('add', '.');
   } catch {
@@ -686,7 +695,10 @@ test('lista do Git: mostra o arquivo mudado depois do git add, sem rodar o git p
   await resumo.focus();
   await resumo.press('Enter');
   assert.deepEqual(await p.locator('.git-mudados li').allTextContents(), ['index.html']);
-  await p.locator('.git-mudados').getByText(/sem rodar o git/).waitFor();
+  await p
+    .locator('.git-mudados')
+    .getByText(/sem rodar o git/)
+    .waitFor();
   await axe(p, 'lista do Git');
   await foto(p, '06c-lista-git');
   assert.deepEqual(

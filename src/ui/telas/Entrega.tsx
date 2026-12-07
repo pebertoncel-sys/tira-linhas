@@ -88,9 +88,11 @@ export function Entrega({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) {
           {a.materiais.map((m) => (
             <li key={m}>{m}</li>
           ))}
-          {(p.imagens ?? []).filter(imagemUsada).map((i) =>
-            i.licenca.trim() ? null : <li key={i.id}>A imagem “{i.nome}” está sem licença informada.</li>,
-          )}
+          {(p.imagens ?? [])
+            .filter(imagemUsada)
+            .map((i) =>
+              i.licenca.trim() ? null : <li key={i.id}>A imagem “{i.nome}” está sem licença informada.</li>,
+            )}
           <li>O formulário do protótipo não envia nada.</li>
           <li>Teste com teclado, leitor de tela e pessoas.</li>
         </ul>

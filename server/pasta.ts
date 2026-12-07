@@ -2,10 +2,10 @@ import { randomUUID } from 'node:crypto';
 import { copyFile, mkdir, readdir, readFile, realpath, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { type ArquivoLido, aplicarTrocas, diferenca, type LinhaDif, revisarArquivos } from '../src/audit/estatico.ts';
-import type { Achado, Correcao } from '../src/core/tipos.ts';
 import { FONTE } from '../src/audit/fontes.ts';
-import { mudancasGit } from './git.ts';
+import type { Achado, Correcao } from '../src/core/tipos.ts';
 import { caminhoSeguro, DADOS, ErroUsuario, impressao } from './caminhos.ts';
+import { mudancasGit } from './git.ts';
 import { gravarInteiro } from './projetos.ts';
 
 const PULAR = new Set(['node_modules', 'dist', 'build', 'vendor', 'coverage']);

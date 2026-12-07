@@ -5,6 +5,7 @@ import { contraste, deHex, paraHex } from '../../src/core/cor.ts';
 import { ajustar, combinar, distancia, proporDirecoes } from '../../src/core/direcoes.ts';
 import { documentoEntrega } from '../../src/core/entrega.ts';
 import { acharPar, PARES } from '../../src/core/fontes.ts';
+import { posicoesDoNome } from '../../src/core/marca.ts';
 import { gerarArquivos } from '../../src/core/paginas.ts';
 import { gerarPaleta, medirPaleta, NOMES_COR } from '../../src/core/paleta.ts';
 import {
@@ -18,7 +19,6 @@ import {
   restaurarVersao,
   trocarMarcaNoTexto,
 } from '../../src/core/projeto.ts';
-import { posicoesDoNome } from '../../src/core/marca.ts';
 import { SETORES } from '../../src/core/setores.ts';
 import { compararVersoes, destravarSecao, montarSite, moverSecao, mudarSecao } from '../../src/core/site.ts';
 import { sugerir } from '../../src/core/sugestoes.ts';

@@ -4,17 +4,17 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 
 ## Verificações
 
-| Comando                                              | Resultado                                            |
-| ---------------------------------------------------- | ---------------------------------------------------- |
-| `npm ci` em cópia nova                               | Passou; 0 vulnerabilidades conhecidas no `npm audit` |
-| `npm run format`                                     | Passou                                               |
-| `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
-| `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 131 de 131 (2026-12-07, segunda rodada)              |
-| `npm run build`                                      | Passou                                               |
+| Comando                                              | Resultado                                                              |
+| ---------------------------------------------------- | ---------------------------------------------------------------------- |
+| `npm ci` em cópia nova                               | Passou; 0 vulnerabilidades conhecidas no `npm audit`                   |
+| `npm run format`                                     | Passou                                                                 |
+| `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05                         |
+| `npm run typecheck`                                  | Passou                                                                 |
+| `npm test`                                           | 131 de 131 (2026-12-07, segunda rodada)                                |
+| `npm run build`                                      | Passou                                                                 |
 | `npm run test:e2e`                                   | 34 de 34 no Chrome 158 e 34 de 34 no Edge (2026-12-07, segunda rodada) |
-| `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
-| Servidor em porta própria                            | Tela: 200. API sem código: 403                       |
+| `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado                     |
+| Servidor em porta própria                            | Tela: 200. API sem código: 403                                         |
 
 Falhas encontradas no caminho e corrigidas: `npm test` falhava em cópia nova por faltar o build; a etapa Protótipo ficou sem título principal em tela estreita; a revisão com a opção de Git podia executar comando da pasta.
 
@@ -115,17 +115,17 @@ Format e lint: o log Code Integrity do Windows registra os eventos 3033 e 3077 b
 
 Medições da revisão de desempenho (Windows 11, i5-13450HX, 16 GB, Node 26.13.1; uma execução quando não indicado). Nada disso foi alterado nesta rodada; ficam como linha de base:
 
-| Caso | Resultado |
-| --- | --- |
-| 300 páginas de 10 KB (abaixo do orçamento) | 671 ms; 62 100 achados; resposta de 33 MB; servidor parado por 520 ms |
-| 40 páginas de 1,4 MB | 8,4 s; servidor parado por 8,2 s (Parar não age nesse trecho) |
-| 20 sessões de revisão da pasta de 300 páginas | 506 MB de memória |
-| Tela de revisão com 62 mil achados, filtro de volta a “Todas” (5 execuções) | média 7,2 s, mediana 7,0 s; 1,45 GB no navegador |
-| Tela de revisão com 3 mil achados, mesmo filtro (5 execuções) | média 282 ms, mediana 263 ms |
-| Quatro direções e seus arquivos (50 execuções) | mediana abaixo de 0,5 ms |
-| ZIP (10 execuções) | mediana 7,7 ms |
-| Lista de 500 projetos com 30 versões (5 execuções) | mediana 205 ms |
-| Pacote da tela | JS 136,96 kB (48,85 kB gzip), CSS 13,71 kB |
+| Caso                                                                        | Resultado                                                             |
+| --------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| 300 páginas de 10 KB (abaixo do orçamento)                                  | 671 ms; 62 100 achados; resposta de 33 MB; servidor parado por 520 ms |
+| 40 páginas de 1,4 MB                                                        | 8,4 s; servidor parado por 8,2 s (Parar não age nesse trecho)         |
+| 20 sessões de revisão da pasta de 300 páginas                               | 506 MB de memória                                                     |
+| Tela de revisão com 62 mil achados, filtro de volta a “Todas” (5 execuções) | média 7,2 s, mediana 7,0 s; 1,45 GB no navegador                      |
+| Tela de revisão com 3 mil achados, mesmo filtro (5 execuções)               | média 282 ms, mediana 263 ms                                          |
+| Quatro direções e seus arquivos (50 execuções)                              | mediana abaixo de 0,5 ms                                              |
+| ZIP (10 execuções)                                                          | mediana 7,7 ms                                                        |
+| Lista de 500 projetos com 30 versões (5 execuções)                          | mediana 205 ms                                                        |
+| Pacote da tela                                                              | JS 136,96 kB (48,85 kB gzip), CSS 13,71 kB                            |
 
 Capturas vistas nesta rodada, em folhas de contato: `01` a `07`, telas do app em 360, 768 e 1366px, as sete composições em 375 e 1280px, e as páginas internas de ofertas em 768px. Abertas em tamanho real: Vitrine ofertas 768, Coluna ofertas e sobre 768 e 1280. Achados antigos: Coluna 768 confirmado e corrigido; cartões da Vitrine em 768 são o mosaico da composição, legíveis (escolha, não defeito); Balcão liso e cartões do Índice e do Mapa em 320 não revistos de perto. Não há captura das composições em 768px na página inicial.
 
@@ -143,11 +143,11 @@ Quatro revisões independentes (Git, cancelamento, SVG, leitores e limites). O q
 
 Medição (`node --expose-gc scripts/medir-revisao.ts`, Node 26.13.1, Windows 11):
 
-| Caso                                  | Sem orçamento         | Com orçamento de 48 MB               |
-| ------------------------------------- | --------------------- | ------------------------------------ |
-| 300 páginas de 1,4 MB                 | 52,8 s, +1151 MB      | 6,1 s, +283 MB (34 páginas lidas)    |
-| 20 000 arquivos pequenos              | cerca de 35 ms        | cerca de 35 ms                       |
-| 6000 pastas vazias                    | cerca de 0,6 s        | cerca de 0,6 s                       |
+| Caso                     | Sem orçamento    | Com orçamento de 48 MB            |
+| ------------------------ | ---------------- | --------------------------------- |
+| 300 páginas de 1,4 MB    | 52,8 s, +1151 MB | 6,1 s, +283 MB (34 páginas lidas) |
+| 20 000 arquivos pequenos | cerca de 35 ms   | cerca de 35 ms                    |
+| 6000 pastas vazias       | cerca de 0,6 s   | cerca de 0,6 s                    |
 
 O código anterior não terminou o primeiro caso em 10 minutos, por causa da busca de linha quadrática e de milhões de achados. Os números variam de uma rodada para outra; são de uma máquina só.
 
@@ -161,24 +161,24 @@ Capturas geradas por `npm run test:e2e` no Chrome, Windows 11. As páginas inter
 
 Como vi: todas as 148 capturas atuais foram abertas, em folhas de contato reduzidas (4 a 8 capturas lado a lado; a 1280px a redução é grande e texto pequeno não é legível). Abri em tamanho real ou recortado só as marcadas com “real”. Seis arquivos antigos de `capturas/` (`debug`, `f1`, `f2`, `folha*`, de 2026-12-03) não são gerados pelos testes e não foram revistos.
 
-| Capturas | Larguras | Vista | Problema | Feito |
-| --- | --- | --- | --- | --- |
-| Balcão: ofertas, oferta-1, sobre, contato | 320, 375, 768, 1280 | Folha | Na oferta-1 em 768 e 1280px, o desenho aparece como blocos lisos de uma cor | Achado leve; não corrigido |
-| Cartaz: ofertas e contato | 320, 375, 768 | Folha; 375 real | Faixa clara entre o topo escuro e a banda escura | Corrigido: sem espaço no topo dessas páginas até 939px |
-| Cartaz: oferta-1 e sobre; tudo em 1280 | 320 a 1280 | Folha | Nenhum. O espaço vazio acima do título na banda é o desenho de pôster | — |
-| Coluna: as quatro páginas | 320 a 1280 | Folha | Em 768px, “Como funciona” começa um pouco à esquerda da coluna acima | Achado leve; não corrigido |
-| Faixa: ofertas | 768 | Folha e real | O título “Na loja” saía da tela pela esquerda e a banda ficava atrás da lista (grade de 720px brigando com a banda até 939px) | Corrigido: a grade de Ofertas só vale a partir de 940px. O teste de distinção agora confere o `h1` dentro da tela também em 768px e reprova sem a correção |
-| Faixa: demais páginas e larguras | 320 a 1280 | Folha | Espaço claro entre o topo escuro e a banda; parece intencional | — |
-| Índice: contato | 320 | Folha e real | Campos em duas colunas partiam o rótulo em “e-” / “mail” | Corrigido: uma coluna abaixo de 360px |
-| Índice: ofertas | 320 | Folha | Duas colunas estreitas; títulos em duas linhas | Achado leve; é a identidade da composição |
-| Índice: demais | 320 a 1280 | Folha | Nenhum | — |
-| Mapa: ofertas | 320 | Folha | Cartões recuados pelo fio; títulos quebram em duas linhas | Achado leve |
-| Mapa: demais | 320 a 1280 | Folha | Nenhum | — |
-| Vitrine: ofertas | 768 | Folha | Células estreitas do mosaico apertam título e imagem | Achado leve |
-| Vitrine: demais | 320 a 1280 | Folha | Nenhum | — |
-| Página inicial das sete composições | 375 e 1280 | Folha; Mapa 1280 real | No Mapa em 1280px, a barra lateral termina na altura da tela | Artefato da captura de página inteira: a barra é fixa. Não é defeito |
-| Telas do app: Pedido, Direções, Protótipo, Revisão, Entrega | 360, 768, 1366 | Folha | Nas Direções, as miniaturas ainda “Desenhando…” na hora da captura | Artefato de tempo da captura |
-| `01-inicio` a `07-entrega` | 1366 | Folha | Em `03-direcoes`, as duas miniaturas de baixo saem em branco (carregam ao rolar) | Não confirmado se é defeito; anotado |
+| Capturas                                                    | Larguras            | Vista                 | Problema                                                                                                                      | Feito                                                                                                                                                      |
+| ----------------------------------------------------------- | ------------------- | --------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Balcão: ofertas, oferta-1, sobre, contato                   | 320, 375, 768, 1280 | Folha                 | Na oferta-1 em 768 e 1280px, o desenho aparece como blocos lisos de uma cor                                                   | Achado leve; não corrigido                                                                                                                                 |
+| Cartaz: ofertas e contato                                   | 320, 375, 768       | Folha; 375 real       | Faixa clara entre o topo escuro e a banda escura                                                                              | Corrigido: sem espaço no topo dessas páginas até 939px                                                                                                     |
+| Cartaz: oferta-1 e sobre; tudo em 1280                      | 320 a 1280          | Folha                 | Nenhum. O espaço vazio acima do título na banda é o desenho de pôster                                                         | —                                                                                                                                                          |
+| Coluna: as quatro páginas                                   | 320 a 1280          | Folha                 | Em 768px, “Como funciona” começa um pouco à esquerda da coluna acima                                                          | Achado leve; não corrigido                                                                                                                                 |
+| Faixa: ofertas                                              | 768                 | Folha e real          | O título “Na loja” saía da tela pela esquerda e a banda ficava atrás da lista (grade de 720px brigando com a banda até 939px) | Corrigido: a grade de Ofertas só vale a partir de 940px. O teste de distinção agora confere o `h1` dentro da tela também em 768px e reprova sem a correção |
+| Faixa: demais páginas e larguras                            | 320 a 1280          | Folha                 | Espaço claro entre o topo escuro e a banda; parece intencional                                                                | —                                                                                                                                                          |
+| Índice: contato                                             | 320                 | Folha e real          | Campos em duas colunas partiam o rótulo em “e-” / “mail”                                                                      | Corrigido: uma coluna abaixo de 360px                                                                                                                      |
+| Índice: ofertas                                             | 320                 | Folha                 | Duas colunas estreitas; títulos em duas linhas                                                                                | Achado leve; é a identidade da composição                                                                                                                  |
+| Índice: demais                                              | 320 a 1280          | Folha                 | Nenhum                                                                                                                        | —                                                                                                                                                          |
+| Mapa: ofertas                                               | 320                 | Folha                 | Cartões recuados pelo fio; títulos quebram em duas linhas                                                                     | Achado leve                                                                                                                                                |
+| Mapa: demais                                                | 320 a 1280          | Folha                 | Nenhum                                                                                                                        | —                                                                                                                                                          |
+| Vitrine: ofertas                                            | 768                 | Folha                 | Células estreitas do mosaico apertam título e imagem                                                                          | Achado leve                                                                                                                                                |
+| Vitrine: demais                                             | 320 a 1280          | Folha                 | Nenhum                                                                                                                        | —                                                                                                                                                          |
+| Página inicial das sete composições                         | 375 e 1280          | Folha; Mapa 1280 real | No Mapa em 1280px, a barra lateral termina na altura da tela                                                                  | Artefato da captura de página inteira: a barra é fixa. Não é defeito                                                                                       |
+| Telas do app: Pedido, Direções, Protótipo, Revisão, Entrega | 360, 768, 1366      | Folha                 | Nas Direções, as miniaturas ainda “Desenhando…” na hora da captura                                                            | Artefato de tempo da captura                                                                                                                               |
+| `01-inicio` a `07-entrega`                                  | 1366                | Folha                 | Em `03-direcoes`, as duas miniaturas de baixo saem em branco (carregam ao rolar)                                              | Não confirmado se é defeito; anotado                                                                                                                       |
 
 Depois das correções: 0 falhas no axe e nenhum título ou controle fora da tela nas páginas internas das sete composições em 320, 768 e 1280px. As três correções foram conferidas nas capturas novas.
 

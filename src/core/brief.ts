@@ -187,11 +187,7 @@ export function analisarBrief(b: Brief): AnaliseBrief {
   if (!b.setor) {
     const s = achar(texto, PISTAS_SETOR);
     efetivo.setor = s ?? 'outro';
-    assumir(
-      'setor',
-      SETORES[efetivo.setor].nome,
-      s ? 'Deduzido das palavras do pedido.' : 'Não há pista suficiente.',
-    );
+    assumir('setor', SETORES[efetivo.setor].nome, s ? 'Deduzido das palavras do pedido.' : 'Não há pista suficiente.');
   }
   if (!b.objetivo) {
     const o = achar(`${b.oferta} ${b.metrica}`, PISTAS_OBJETIVO);

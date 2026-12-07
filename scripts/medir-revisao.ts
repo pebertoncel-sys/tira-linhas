@@ -10,7 +10,8 @@ import { revisarPasta } from '../server/pasta.ts';
 
 const tmp = await mkdtemp(path.join(tmpdir(), 'tl-medir-'));
 const pagina = (kb: number) => {
-  const bloco = '<section><h2>Título</h2><p>Texto de exemplo com <a href="#">link</a>.</p><img src="x.png"></section>\n';
+  const bloco =
+    '<section><h2>Título</h2><p>Texto de exemplo com <a href="#">link</a>.</p><img src="x.png"></section>\n';
   return `<!doctype html><html lang="pt-BR"><title>t</title><body>${bloco.repeat(Math.ceil((kb * 1024) / bloco.length))}</body></html>`;
 };
 

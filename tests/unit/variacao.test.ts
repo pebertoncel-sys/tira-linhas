@@ -16,7 +16,12 @@ test('variação: abertura e ofertas fixas; o resto muda com a semente, só entr
     for (let semente = 0; semente < 64; semente++) {
       const site = montarSite(e, { ...base, partido, semente }, null);
       for (const s of site.secoes) assert.ok(Object.hasOwn(VARIANTES[s.tipo], s.variante), `${partido} ${s.variante}`);
-      fixas.add(site.secoes.filter((s) => s.tipo === 'hero' || s.tipo === 'ofertas').map((s) => s.variante).join());
+      fixas.add(
+        site.secoes
+          .filter((s) => s.tipo === 'hero' || s.tipo === 'ofertas')
+          .map((s) => s.variante)
+          .join(),
+      );
       combinacoes.add(site.secoes.map((s) => s.variante).join());
     }
     assert.equal(fixas.size, 1, `${partido}: abertura e ofertas não mudam`);

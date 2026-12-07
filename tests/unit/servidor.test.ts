@@ -250,7 +250,10 @@ test('revisão: JSX, Vue e SCSS são lidos como hipótese; Svelte e PHP ficam no
 test('prévia: SVG aberto direto vem em sandbox, sem script nem busca externa', async () => {
   const d = path.join(tmp, 'site-svg');
   await mkdir(d, { recursive: true });
-  await writeFile(path.join(d, 'index.html'), '<!doctype html><html lang="pt"><title>t</title><img src="logo.svg" alt="x">');
+  await writeFile(
+    path.join(d, 'index.html'),
+    '<!doctype html><html lang="pt"><title>t</title><img src="logo.svg" alt="x">',
+  );
   await writeFile(path.join(d, 'logo.svg'), '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
   const r = (await post('revisar/pasta', { pasta: d })).corpo;
   const svg = await pedir('GET', 'logo.svg', undefined, {}, r.base);
@@ -444,5 +447,8 @@ test('imagens: recusa tipo falso, SVG com script e envio corrompido', async () =
   assert.equal((await post('imagens', { nome: 'a.png', dados: '%%%' })).status, 400);
   assert.equal((await post('imagens', { nome: 'a.png' })).status, 400);
   const guardadas = await readdir(path.join(tmp, 'dados', 'imagens'));
-  assert.ok(guardadas.every((n) => n.endsWith('.png')), 'nada recusado foi gravado');
+  assert.ok(
+    guardadas.every((n) => n.endsWith('.png')),
+    'nada recusado foi gravado',
+  );
 });

@@ -2,13 +2,13 @@
 
 ## Módulos
 
-| Pasta       | Faz                                                           | Não pode                                |
-| ----------- | ------------------------------------------------------------- | --------------------------------------- |
-| `src/core`  | Regras: pedido, direções, paleta, páginas, versões, imagens, nome da marca, entrega | Usar navegador, rede ou disco |
+| Pasta       | Faz                                                                                 | Não pode                                |
+| ----------- | ----------------------------------------------------------------------------------- | --------------------------------------- |
+| `src/core`  | Regras: pedido, direções, paleta, páginas, versões, imagens, nome da marca, entrega | Usar navegador, rede ou disco           |
 | `src/audit` | Acha problemas em HTML/CSS e monta correções; lê JSX, Vue, SCSS e LESS sem corrigir | Gravar arquivos                         |
-| `src/ui`    | Telas em Preact                                               | Conter regra de negócio                 |
-| `server`    | API local, prévia, disco e exportação                         | Aceitar pedido de fora deste computador |
-| `tests`     | Testes de unidade e de navegador                              | —                                       |
+| `src/ui`    | Telas em Preact                                                                     | Conter regra de negócio                 |
+| `server`    | API local, prévia, disco e exportação                                               | Aceitar pedido de fora deste computador |
+| `tests`     | Testes de unidade e de navegador                                                    | —                                       |
 
 ## Caminho dos dados
 
@@ -31,16 +31,16 @@
 
 ## Decisões
 
-| Decisão                         | Por quê                                                                   | Custo                               |
-| ------------------------------- | ------------------------------------------------------------------------- | ----------------------------------- |
-| Aplicação local, sem IA         | Privacidade, previsão e zero serviço externo                              | Menos variedade e textos simples    |
-| Node roda TypeScript direto     | Sem etapa de build no servidor                                            | Exige Node 22.18+                   |
-| Preact + Vite                   | Interface pequena (cerca de 47 KB comprimidos)                            | Menos componentes prontos que React |
-| HTML e CSS puros na entrega     | Qualquer pessoa abre e edita                                              | Não gera React                      |
-| Prévia em outra porta           | O navegador trata como outra origem                                       | Duas portas                         |
+| Decisão                         | Por quê                                                                   | Custo                                                                                                                                                                                                                                                |
+| ------------------------------- | ------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Aplicação local, sem IA         | Privacidade, previsão e zero serviço externo                              | Menos variedade e textos simples                                                                                                                                                                                                                     |
+| Node roda TypeScript direto     | Sem etapa de build no servidor                                            | Exige Node 22.18+                                                                                                                                                                                                                                    |
+| Preact + Vite                   | Interface pequena (cerca de 47 KB comprimidos)                            | Menos componentes prontos que React                                                                                                                                                                                                                  |
+| HTML e CSS puros na entrega     | Qualquer pessoa abre e edita                                              | Não gera React                                                                                                                                                                                                                                       |
+| Prévia em outra porta           | O navegador trata como outra origem                                       | Duas portas                                                                                                                                                                                                                                          |
 | Não rodar Git na pasta revisada | Um filtro no `.git/config` executaria comandos. Achado pela revisão de QA | A lista de mudanças vem de `server/git.ts`, que lê `.git/index` como arquivo e compara o SHA-1 do conteúdo, com limites de tamanho e tempo. O que passa do limite aparece como “não conferido”. Com filtro na pasta, pode marcar arquivo sem mudança |
-| Fontes dentro do pacote         | Sem pedido a serviço externo                                              | Instalação maior                    |
-| `playwright-core` só para teste | Usa o navegador instalado                                                 | Precisa de Chrome ou Edge           |
+| Fontes dentro do pacote         | Sem pedido a serviço externo                                              | Instalação maior                                                                                                                                                                                                                                     |
+| `playwright-core` só para teste | Usa o navegador instalado                                                 | Precisa de Chrome ou Edge                                                                                                                                                                                                                            |
 
 ## Proteções
 

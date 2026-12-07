@@ -6,13 +6,13 @@ Oficina local para conceber, prototipar, revisar e melhorar sites. Roda no seu c
 
 ## O que faz
 
-| Etapa     | Recursos                                                                                                                                                       |
-| --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Pedido    | Aceita pedido vago. Mostra o que supôs, o que falta e o que se contradiz. Avisa sobre cópia, promessa sem base, dados reais e ativos sem licença.              |
-| Direções  | Propõe quatro caminhos com composição, cor, letra e forma diferentes, também nas páginas internas e no celular. Dá para comparar, combinar, ajustar e guardar. |
+| Etapa     | Recursos                                                                                                                                                                                                                           |
+| --------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Pedido    | Aceita pedido vago. Mostra o que supôs, o que falta e o que se contradiz. Avisa sobre cópia, promessa sem base, dados reais e ativos sem licença.                                                                                  |
+| Direções  | Propõe quatro caminhos com composição, cor, letra e forma diferentes, também nas páginas internas e no celular. Dá para comparar, combinar, ajustar e guardar.                                                                     |
 | Protótipo | Gera um site de várias páginas com carregando, vazio, erro e sucesso. Edita, trava, oculta e move seções. Usa imagens próprias com licença e texto alternativo. Avisa onde o nome antigo da marca ficou. Guarda e compara versões. |
-| Revisão   | Lê uma pasta, um código colado ou o protótipo. Mede no navegador em três larguras. Mostra cada correção antes de aplicar, guarda cópia e desfaz.               |
-| Entrega   | ZIP com HTML, CSS, JavaScript, fontes, licenças das fontes, cores e medidas (tokens), imagens com créditos e guia. Não depende do Tira-linhas para abrir.       |
+| Revisão   | Lê uma pasta, um código colado ou o protótipo. Mede no navegador em três larguras. Mostra cada correção antes de aplicar, guarda cópia e desfaz.                                                                                   |
+| Entrega   | ZIP com HTML, CSS, JavaScript, fontes, licenças das fontes, cores e medidas (tokens), imagens com créditos e guia. Não depende do Tira-linhas para abrir.                                                                          |
 
 ## Instalar e abrir
 

@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { analisarBrief, briefVazio } from '../../src/core/brief.ts';
+import { proporDirecoes } from '../../src/core/direcoes.ts';
 import {
   avisosDaImagem,
   conferirImagem,
@@ -8,8 +10,6 @@ import {
   imagemUsada,
   tipoPeloConteudo,
 } from '../../src/core/imagens.ts';
-import { analisarBrief, briefVazio } from '../../src/core/brief.ts';
-import { proporDirecoes } from '../../src/core/direcoes.ts';
 import { gerarArquivos } from '../../src/core/paginas.ts';
 import { conferirProjeto, escolherDirecao, novoProjeto } from '../../src/core/projeto.ts';
 import type { Imagem } from '../../src/core/tipos.ts';

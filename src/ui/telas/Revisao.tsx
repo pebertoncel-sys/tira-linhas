@@ -101,7 +101,9 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
     if (vez.current !== minha) return;
     setAndamento('');
     setTimeout(() => resultado.current?.focus(), 0);
-    anunciar(falhou ? 'A revisão não terminou. Veja a mensagem de erro.' : 'Revisão concluída. O resultado está abaixo.');
+    anunciar(
+      falhou ? 'A revisão não terminou. Veja a mensagem de erro.' : 'Revisão concluída. O resultado está abaixo.',
+    );
   }
 
   async function revisar() {

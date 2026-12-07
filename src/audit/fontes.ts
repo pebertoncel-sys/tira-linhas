@@ -161,8 +161,7 @@ export function converterVue(texto: string): Convertido {
     return { html: apagar(texto), incertas };
   const abre = texto.indexOf('>', ini) + 1;
   const original = texto.slice(abre, fim);
-  for (const m of original.matchAll(/\s(?:v-bind|v-on)=/g))
-    incertas.add(linhaEm(texto, abre + (m.index ?? 0) + 1));
+  for (const m of original.matchAll(/\s(?:v-bind|v-on)=/g)) incertas.add(linhaEm(texto, abre + (m.index ?? 0) + 1));
   const miolo = original
     .replace(/<!--[\s\S]*?-->/g, apagar)
     .replace(/(\s)(?:v-bind|v-on)=("[^"]*"|'[^']*')/g, (_, s: string, v: string) => s + apagar(`v-bind=${v}`))
@@ -218,7 +217,10 @@ export function estiloParaCss(texto: string): string {
   };
   const declarar = (trecho: string) => {
     const topo = pilha[pilha.length - 1]!;
-    if (topo.tipo !== 'regra' || !/^\s*-?[a-zA-Z][\w-]*\s*:/.test(trecho)) return void (r += apagar(trecho));
+    if (topo.tipo !== 'regra' || !/^\s*-?[a-zA-Z][\w-]*\s*:/.test(trecho)) {
+      r += apagar(trecho);
+      return;
+    }
     // O seletor reaberto vai depois do espaço inicial, na mesma linha da declaração.
     const espaco = /^\s*/.exec(trecho)?.[0] ?? '';
     r += espaco;

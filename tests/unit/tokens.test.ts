@@ -45,7 +45,9 @@ test('tokens.json: formato que o Style Dictionary 5 lê (DTCG com cor e medida e
           assert.match(v.hex, /^#[0-9a-f]{6}$/i);
           assert.equal(v.components.length, 3);
           const deHex = [1, 3, 5].map((i) => Number.parseInt(v.hex.slice(i, i + 2), 16) / 255);
-          v.components.forEach((c: number, i: number) => assert.ok(Math.abs(c - deHex[i]!) < 1e-3));
+          v.components.forEach((c: number, i: number) => {
+            assert.ok(Math.abs(c - deHex[i]!) < 1e-3);
+          });
         }
         if (grupo.$type === 'dimension') assert.ok(v.unit === 'px' && Number.isFinite(v.value) && v.value >= 0);
       }

@@ -152,9 +152,7 @@ function Lixeira(p: { itens: NaLixeira[]; carregar: () => Promise<unknown>; erro
       {!p.itens.length && <p>A lixeira está vazia.</p>}
       {p.itens.length > 0 && (
         <details>
-          <summary>
-            Ver {p.itens.length === 1 ? '1 projeto excluído' : `${p.itens.length} projetos excluídos`}
-          </summary>
+          <summary>Ver {p.itens.length === 1 ? '1 projeto excluído' : `${p.itens.length} projetos excluídos`}</summary>
           <ul class="projetos">
             {p.itens.map((x) => (
               <li key={x.item}>

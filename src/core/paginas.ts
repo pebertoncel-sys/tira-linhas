@@ -1,7 +1,7 @@
 import { arte } from './arte.ts';
 import { ESTILOS, SCRIPT } from './estilos.ts';
-import { ACAO } from './setores.ts';
 import { imagemPronta, imagemSegura } from './imagens.ts';
+import { ACAO } from './setores.ts';
 import type { Arquivos, BriefEfetivo, Direcao, Imagem, ItemSecao, Secao, Site } from './tipos.ts';
 import { tokensCss, tokensJson } from './tokens.ts';
 
@@ -141,7 +141,8 @@ function listaOfertas(s: Secao, c: Ctx, nivel: 2 | 3, atributo = ''): string {
     case 'ziguezague':
       corpo = lista(
         'zig',
-        (i, k) => `<li>${img(c, k + 5, 'img', `oferta-${k + 1}`)}<div>${titulo(i, k)}<p>${esc(i.texto)}</p>${preco(i)}</div></li>`,
+        (i, k) =>
+          `<li>${img(c, k + 5, 'img', `oferta-${k + 1}`)}<div>${titulo(i, k)}<p>${esc(i.texto)}</p>${preco(i)}</div></li>`,
       );
       break;
     case 'colunas':
@@ -167,7 +168,8 @@ function processo(s: Secao): string {
 
 function sobre(s: Secao, c: Ctx): string {
   const h = `${etiqueta(s)}<h2 id="t-${s.id}">${esc(s.titulo)}</h2>`;
-  if (s.variante === 'dividido') return `<div class="miolo">${img(c, 11, 'img', 'sobre')}<div>${h}<p>${esc(s.texto)}</p></div></div>`;
+  if (s.variante === 'dividido')
+    return `<div class="miolo">${img(c, 11, 'img', 'sobre')}<div>${h}<p>${esc(s.texto)}</p></div></div>`;
   return `<div class="miolo"><div>${h}</div><p>${esc(s.texto)}</p></div>`;
 }
 

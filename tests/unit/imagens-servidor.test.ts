@@ -57,7 +57,10 @@ test('imagens sem uso: enviar de novo uma imagem antiga renova a data e ela não
   );
   const { arquivo } = await guardarImagem('a.png', png.toString('base64'));
   await utimes(path.join(PASTA, arquivo), ontem, ontem);
-  assert.ok((await imagensSemUso()).itens.some((i) => i.arquivo === arquivo), 'antiga e sem uso: aparece');
+  assert.ok(
+    (await imagensSemUso()).itens.some((i) => i.arquivo === arquivo),
+    'antiga e sem uso: aparece',
+  );
   // A pessoa envia a mesma foto num projeto aberto, ainda não salvo.
   assert.equal((await guardarImagem('de-novo.png', png.toString('base64'))).arquivo, arquivo);
   assert.ok(!(await imagensSemUso()).itens.some((i) => i.arquivo === arquivo), 'recente: some da lista');

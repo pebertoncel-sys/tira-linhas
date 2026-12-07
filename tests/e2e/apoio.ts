@@ -15,7 +15,10 @@ const NOMES: Record<string, string> = {
   chromium: 'o Chromium do Playwright',
 };
 const nome = (qual: string) => NOMES[qual] ?? `o navegador “${qual}”`;
-const primeiraLinha = (e: unknown) => String((e as Error)?.message ?? e).split('\n')[0]?.trim() ?? '';
+const primeiraLinha = (e: unknown) =>
+  String((e as Error)?.message ?? e)
+    .split('\n')[0]
+    ?.trim() ?? '';
 export const ESPERA_NOVA_TENTATIVA = 4000;
 let aberto = '';
 /** Nome do navegador que abriu por último, para o relatório. */

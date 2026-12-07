@@ -80,8 +80,7 @@ export function acharNomeAntigo(site: Site, antigo: string, novo: string): Ocorr
           secao: s.id,
           campo: c.campo,
           item: c.item,
-          pagina:
-            s.tipo === 'ofertas' && c.item !== null ? `Ofertas e página da oferta ${c.item + 1}` : PAGINA[s.tipo],
+          pagina: s.tipo === 'ofertas' && c.item !== null ? `Ofertas e página da oferta ${c.item + 1}` : PAGINA[s.tipo],
           onde: `${NOMES_SECAO[s.tipo]}${item}, ${nomeCampo}`,
           trecho: trecho(c.valor, p),
         });
