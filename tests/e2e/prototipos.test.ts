@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import type { Browser } from 'playwright-core';
 import { analisarBrief, briefVazio } from '../../src/core/brief.ts';
@@ -62,7 +63,7 @@ for (const [k, partido] of partidos.entries())
       const p = await c.newPage();
       const erros = vigiar(p);
       for (const n of ['index.html', 'ofertas.html', 'oferta-1.html', 'sobre.html', 'contato.html']) {
-        await p.goto(`file:///${path.join(pasta, n).replaceAll('\\', '/')}`);
+        await p.goto(pathToFileURL(path.join(pasta, n)).href);
         await p.evaluate(() => document.fonts.ready);
         const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
         assert.ok(r[0]! <= r[1]! + 1, `${partido} ${n} ${l}px: ${r}`);
@@ -95,7 +96,7 @@ test('toda variação de seção em toda composição cabe em 320px e passa no a
         if (!n) await gravar(pasta, {});
         for (const [k, t] of Object.entries(gerarArquivos(e, d, s2))) await writeFile(path.join(pasta, k), t);
         await p.setViewportSize({ width: n % 2 ? 320 : 1100, height: 800 });
-        await p.goto(`file:///${path.join(pasta, 'index.html').replaceAll('\\', '/')}`);
+        await p.goto(pathToFileURL(path.join(pasta, 'index.html')).href);
         const r = await p.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
         assert.ok(r[0]! <= r[1]! + 1, `${partido} ${tipo} ${variante}: ${r}`);
         await p.evaluate(AXE);

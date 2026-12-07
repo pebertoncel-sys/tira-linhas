@@ -96,8 +96,17 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
     setLimitesNav(limites);
   }
 
+  /** Fim de uma tentativa ainda atual: limpa o andamento, leva o foco ao resultado e diz como terminou. */
+  function terminar(minha: number, falhou: boolean) {
+    if (vez.current !== minha) return;
+    setAndamento('');
+    setTimeout(() => resultado.current?.focus(), 0);
+    anunciar(falhou ? 'A revisão não terminou. Veja a mensagem de erro.' : 'Revisão concluída. O resultado está abaixo.');
+  }
+
   async function revisar() {
     const [minha, sinal] = novaVez();
+    let falhou = false;
     setErro('');
     setNav([]);
     setFeitas([]);
@@ -123,17 +132,17 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
       await medirTudo(x, minha, sinal);
     } catch (e) {
       if (vez.current === minha) setErro((e as Error).message);
+      falhou = true;
     } finally {
-      if (vez.current === minha) {
-        setAndamento('');
-        setTimeout(() => resultado.current?.focus(), 0);
-      }
+      terminar(minha, falhou);
     }
   }
 
   async function medirDeNovo() {
     if (!ab) return;
     const [minha, sinal] = novaVez();
+    let falhou = false;
+    setErro('');
     try {
       setAndamento('Lendo os arquivos');
       const x = ab.sessao ? { ...ab, ...(await api.revisarDeNovo(ab.sessao, sinal)) } : ab;
@@ -143,11 +152,9 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
       await medirTudo(x, minha, sinal);
     } catch (e) {
       if (vez.current === minha) setErro((e as Error).message);
+      falhou = true;
     } finally {
-      if (vez.current === minha) {
-        setAndamento('');
-        setTimeout(() => resultado.current?.focus(), 0);
-      }
+      terminar(minha, falhou);
     }
   }
 
@@ -412,7 +419,9 @@ function Corrigir(p: {
 }) {
   const c = p.a.correcao;
   const [texto, setTexto] = useState(c?.pedeTexto?.sugestao ?? '');
-  const [dif, setDif] = useState<LinhaDif[] | null>(null);
+  // A mudança na tela e o texto que a gerou: Autorizo só vale quando os dois batem com o campo.
+  const [visto, setVisto] = useState<{ texto: string; dif: LinhaDif[] } | null>(null);
+  const dif = visto?.texto === texto ? visto.dif : null;
   const [erro, setErro] = useState('');
   const [fazendo, setFazendo] = useState(false);
   useEffect(() => {
@@ -422,12 +431,12 @@ function Corrigir(p: {
         api.verCorrecao(p.sessao, p.a.id, texto).then(
           (r) => {
             if (!vivo) return;
-            setDif(r.dif);
+            setVisto({ texto, dif: r.dif });
             setErro('');
           },
           (e: Error) => {
             if (!vivo) return;
-            setDif(null);
+            setVisto(null);
             setErro(e.message);
           },
         ),
@@ -461,6 +470,7 @@ function Corrigir(p: {
       </dl>
       {c.pedeTexto && <Campo rotulo={c.pedeTexto.rotulo} valor={texto} mudar={setTexto} />}
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      {!dif && !erro && visto && <p class="ajuda">Atualizando a mudança…</p>}
       {dif && (
         <section class="dif" aria-label="Mudança proposta">
           {dif.map((l, i) => (

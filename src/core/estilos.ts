@@ -189,6 +189,9 @@ textarea { min-height: 120px; resize: vertical; }
   /* Coluna: faixa de leitura estreita, título contido, imagem em tira. */
   .p-coluna .interna .miolo { width: min(600px, 100% - 2 * clamp(42px, 13vw, 96px)); }
   .p-coluna .interna h1 { font-size: var(--tam-3); }
+  /* A seção que segue a parte interna (como "Como funciona" no Sobre) fica na mesma faixa. */
+  .p-coluna .interna ~ .secao > .miolo { width: min(600px, 100% - 2 * clamp(42px, 13vw, 96px)); }
+  .p-coluna .interna ~ .secao h2 { font-size: var(--tam-3); }
   .p-coluna .detalhe .img { aspect-ratio: 3 / 1; }
   /* Cartaz: imagem de ponta a ponta antes do título grande; formulário em faixa. */
   .p-cartaz .interna h1 { font-size: clamp(var(--tam-3), 1rem + 7vw, calc(var(--tam-5) * 1.4)); }

@@ -1,8 +1,8 @@
-import { readdir, readFile, rm, stat } from 'node:fs/promises';
+import { readdir, readFile, rm, stat, utimes } from 'node:fs/promises';
 import path from 'node:path';
 import { conferirImagem, NOME_GUARDADO, nomeGuardado, type TipoImagem } from '../src/core/imagens.ts';
 import { DADOS, ErroUsuario, impressao } from './caminhos.ts';
-import { gravarInteiro } from './projetos.ts';
+import { gravarInteiro, naFila } from './projetos.ts';
 
 const PASTA = path.join(DADOS, 'imagens');
 
@@ -21,6 +21,10 @@ export async function guardarImagem(nome: string, base64: string): Promise<{ arq
         507,
       );
     await gravarInteiro(destino, b);
+  } else {
+    // Já existia (mesmo conteúdo): renova a data, para “Imagens sem uso” não apagar a que acabou de ser usada.
+    const agora = new Date();
+    await utimes(destino, agora, agora);
   }
   return { arquivo, tipo: r.tipo };
 }
@@ -82,14 +86,17 @@ export async function apagarImagensSemUso(pedidas: unknown, confirmo: unknown, a
   if (confirmo !== true) throw new ErroUsuario('Confirme antes de apagar as imagens.', 403);
   if (!Array.isArray(pedidas) || pedidas.length > 5000 || !pedidas.every((x) => typeof x === 'string'))
     throw new ErroUsuario('Lista de imagens inválida.');
-  const agoraSemUso = new Set((await imagensSemUso(agora)).itens.map((i) => i.arquivo));
-  const apagadas: string[] = [];
-  for (const a of pedidas as string[]) {
-    if (!NOME_GUARDADO.test(a) || !agoraSemUso.has(a)) continue;
-    await rm(path.join(PASTA, a), { force: true });
-    apagadas.push(a);
-  }
-  return apagadas;
+  // Na fila dos projetos: um salvamento não entra entre a conferência e o apagar.
+  return naFila(async () => {
+    const agoraSemUso = new Set((await imagensSemUso(agora)).itens.map((i) => i.arquivo));
+    const apagadas: string[] = [];
+    for (const a of pedidas as string[]) {
+      if (!NOME_GUARDADO.test(a) || !agoraSemUso.has(a)) continue;
+      await rm(path.join(PASTA, a), { force: true });
+      apagadas.push(a);
+    }
+    return apagadas;
+  });
 }
 
 async function ocupado(): Promise<number> {

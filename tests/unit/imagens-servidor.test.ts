@@ -50,6 +50,21 @@ test('imagens sem uso: apagar pede confirmação e refaz a lista na hora', async
   assert.deepEqual(await readdir(path.join(tmp, 'projetos')), ['p-1.json', 'p-2.json', 'p-4.json', 'p-ruim.json']);
 });
 
+test('imagens sem uso: enviar de novo uma imagem antiga renova a data e ela não é apagada', async () => {
+  const png = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
+    'base64',
+  );
+  const { arquivo } = await guardarImagem('a.png', png.toString('base64'));
+  await utimes(path.join(PASTA, arquivo), ontem, ontem);
+  assert.ok((await imagensSemUso()).itens.some((i) => i.arquivo === arquivo), 'antiga e sem uso: aparece');
+  // A pessoa envia a mesma foto num projeto aberto, ainda não salvo.
+  assert.equal((await guardarImagem('de-novo.png', png.toString('base64'))).arquivo, arquivo);
+  assert.ok(!(await imagensSemUso()).itens.some((i) => i.arquivo === arquivo), 'recente: some da lista');
+  assert.deepEqual(await apagarImagensSemUso([arquivo], true), []);
+  assert.ok((await readdir(PASTA)).includes(arquivo));
+});
+
 test('imagens: SVG guardado antes da mudança não é mais servido', async () => {
   await guardar(nome('7', 'svg'));
   await assert.rejects(lerImagem(nome('7', 'svg')), /não encontrada/);

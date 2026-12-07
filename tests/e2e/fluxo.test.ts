@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cp, mkdir, readdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { after, before, test } from 'node:test';
 import { unzipSync } from 'fflate';
 import type { Browser, Page } from 'playwright-core';
@@ -89,7 +90,11 @@ test('fluxo completo: briefing, direções, protótipo, versões e entrega', { t
   await p.waitForFunction(() => document.querySelectorAll('.direcao iframe').length === 4);
   await p.waitForTimeout(1500);
   await axe(p, 'direções');
+  // Tela alta só para a captura: na captura de página inteira, o Chrome deixa em branco as miniaturas fora da vista.
+  await p.setViewportSize({ width: 1366, height: 2200 });
+  await p.waitForTimeout(800);
   await foto(p, '03-direcoes', true);
+  await p.setViewportSize({ width: 1366, height: 850 });
   assert.equal(await p.locator('.direcao').count(), 4);
   assert.equal(await p.locator('.etiqueta.azul').count(), 1);
 
@@ -190,7 +195,7 @@ test('fluxo completo: briefing, direções, protótipo, versões e entrega', { t
   const c2 = await nav.newContext();
   const s = await c2.newPage();
   const errosSite = vigiar(s);
-  await s.goto(`file:///${path.join(pasta, 'index.html').replaceAll('\\', '/')}`);
+  await s.goto(pathToFileURL(path.join(pasta, 'index.html')).href);
   await s.getByRole('heading', { name: 'Outro título' }).waitFor();
   assert.ok(
     await s.evaluate(async () => {
@@ -761,6 +766,12 @@ test('imagens sem uso: lista com tamanho, pede confirmação e só então apaga'
   await writeFile(velha, Buffer.alloc(300_000));
   const ontem = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000);
   await utimes(velha, ontem, ontem);
+  // Um projeto próprio do teste, para não depender dos testes anteriores (o hover abaixo precisa de um).
+  await mkdir(path.join(tmp, 'dados', 'projetos'), { recursive: true });
+  await writeFile(
+    path.join(tmp, 'dados', 'projetos', 'sem-uso-1.json'),
+    JSON.stringify({ ...novoProjeto('sem-uso-1', new Date().toISOString()), nome: 'Projeto do teste', revisao: 1 }),
+  );
   const { p, erros } = await pagina();
   p.setDefaultTimeout(15_000);
   const secao = p.locator('section[aria-labelledby="titulo-imagens-sem-uso"]');
@@ -787,5 +798,67 @@ test('imagens sem uso: lista com tamanho, pede confirmação e só então apaga'
   await p.locator('.projetos .projeto').first().hover();
   await axe(p, 'projeto com o mouse em cima');
   assert.deepEqual(erros, []);
+  await p.context().close();
+});
+
+test('abrir arquivo: o projeto importado é gravado e aparece na lista ao voltar', { timeout: 60_000 }, async () => {
+  const { p, erros } = await pagina();
+  p.setDefaultTimeout(15_000);
+  const projeto = { ...novoProjeto('importado-1', new Date().toISOString()), nome: 'Projeto Importado' };
+  const entrada = p.locator('.botao-arquivo input[type=file]');
+  await entrada.setInputFiles({
+    name: 'projeto.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(projeto)),
+  });
+  await p.getByRole('heading', { name: 'O que este site precisa fazer?' }).waitFor();
+  // Gravado com outro id, sem esperar a pessoa editar.
+  const pasta = path.join(tmp, 'dados', 'projetos');
+  const gravados = await Promise.all(
+    (await readdir(pasta)).filter((n) => n.endsWith('.json')).map((n) => readFile(path.join(pasta, n), 'utf8')),
+  );
+  assert.ok(
+    gravados.some((t) => JSON.parse(t).nome === 'Projeto Importado' && JSON.parse(t).id !== 'importado-1'),
+    'o projeto importado está no disco',
+  );
+  await p.goto(app.url);
+  await p.locator('.projetos .projeto', { hasText: 'Projeto Importado' }).waitFor();
+  // O mesmo arquivo pode ser escolhido de novo: o campo é limpo depois de cada escolha.
+  assert.equal(await entrada.evaluate((i) => (i as HTMLInputElement).value), '');
+  assert.deepEqual(erros, []);
+  await p.context().close();
+});
+
+test('correção: Autorizo só vale para a mudança que está na tela; a revisão anuncia o fim', {
+  timeout: 90_000,
+}, async () => {
+  const site = path.join(tmp, 'site-texto');
+  await cp('tests/fixtures/site-com-problemas', site, { recursive: true });
+  const original = await readFile(path.join(site, 'index.html'));
+  const { p, erros } = await pagina();
+  p.setDefaultTimeout(15_000);
+  await p.getByRole('button', { name: 'Revisar um site existente' }).click();
+  await p.getByLabel('Caminho da pasta').fill(site);
+  await p.getByRole('button', { name: 'Revisar', exact: true }).click();
+  await p.waitForFunction(() => /Revisão concluída/.test(document.getElementById('anuncio')?.textContent ?? ''), null, {
+    timeout: 60_000,
+  });
+  assert.equal(await p.locator('.andamento').textContent(), '');
+  await p.getByRole('button', { name: /^Ver correção: Página sem título, index\.html/ }).click();
+  const janela = p.getByRole('dialog');
+  const autorizo = janela.getByRole('button', { name: /^Autorizo/ });
+  await janela.locator('.dif').waitFor();
+  await janela.getByLabel('Título da página').fill('Oficina Nova');
+  // Logo depois de digitar, a mudança antiga some e não pode ser autorizada.
+  assert.equal(await janela.locator('.dif').count(), 0);
+  assert.ok(await autorizo.isDisabled());
+  await janela.locator('.dif .entra', { hasText: 'Oficina Nova' }).waitFor();
+  assert.ok(await autorizo.isEnabled());
+  await janela.getByRole('button', { name: 'Cancelar' }).click();
+  assert.deepEqual(await readFile(path.join(site, 'index.html')), original, 'ver e cancelar não alteram');
+  assert.deepEqual(
+    erros.filter((e) => !/Content Security|404/.test(e)),
+    [],
+  );
   await p.context().close();
 });

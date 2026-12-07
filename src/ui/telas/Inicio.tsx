@@ -24,7 +24,8 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
     try {
       const r = conferirProjeto(JSON.parse(await f.text()));
       if (!r.ok) throw new Error(r.erro);
-      abrir({ ...r.projeto, id: novoId(), revisao: 0 });
+      // Grava antes de abrir: sem isso o projeto aparecia como “Salvo” e sumia ao voltar à lista.
+      abrir(await api.gravar({ ...r.projeto, id: novoId(), revisao: 0 }));
     } catch (e) {
       setErro(e instanceof SyntaxError ? 'O arquivo não é um projeto do Tira-linhas.' : (e as Error).message);
     }
@@ -57,7 +58,12 @@ export function Inicio({ abrir, revisar }: { abrir: (p: Projeto) => void; revisa
               <input
                 type="file"
                 accept=".json,application/json"
-                onChange={(e) => void importar(e.currentTarget.files?.[0])}
+                onChange={(e) => {
+                  const f = e.currentTarget.files?.[0];
+                  // Limpa para que o mesmo arquivo, corrigido, possa ser escolhido de novo.
+                  e.currentTarget.value = '';
+                  void importar(f);
+                }}
               />
             </label>
           </div>

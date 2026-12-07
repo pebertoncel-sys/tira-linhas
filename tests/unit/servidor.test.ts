@@ -110,6 +110,11 @@ test('projetos: grava, lê, recusa conflito e move para a lixeira', async () => 
   assert.equal((await pedir('PUT', '/api/projetos/p-outro', { ...p, id: 'p-outro', esquema: 9 })).status, 422);
   assert.equal((await pedir('DELETE', '/api/projetos/p-teste')).status, 200);
   assert.equal((await pedir('GET', '/api/projetos/p-teste')).status, 404);
+  // Salvamento atrasado de outra janela não recria o projeto que foi para a lixeira.
+  const atrasado = await pedir('PUT', '/api/projetos/p-teste', { ...p, revisao: 2 });
+  assert.equal(atrasado.status, 409);
+  assert.match(String(atrasado.corpo.erro ?? atrasado.corpo.mensagem ?? JSON.stringify(atrasado.corpo)), /lixeira/);
+  assert.equal((await pedir('GET', '/api/projetos/p-teste')).status, 404);
 });
 
 test('projeto danificado no disco: avisa e não substitui', async () => {

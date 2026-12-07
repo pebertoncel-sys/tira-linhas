@@ -10,9 +10,9 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run format`                                     | Passou                                               |
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
 | `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 130 de 130 (2026-12-07, revisão de manutenção)       |
+| `npm test`                                           | 131 de 131 (2026-12-07, segunda rodada)              |
 | `npm run build`                                      | Passou                                               |
-| `npm run test:e2e`                                   | 32 de 32 no Chrome 158 e 32 de 32 no Edge (2026-12-07, revisão de manutenção) |
+| `npm run test:e2e`                                   | 34 de 34 no Chrome 158 e 34 de 34 no Edge (2026-12-07, segunda rodada) |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
 | Servidor em porta própria                            | Tela: 200. API sem código: 403                       |
 
@@ -93,6 +93,41 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Testes: dois de unidade (opções válidas, abertura e ofertas fixas, ao menos quatro combinações por composição, mesma semente dá o mesmo site, semente estranha não quebra). Um no navegador: todas as combinações de cada composição, em 320 e 1280px, com axe e sem rolagem lateral.
 - Vi as capturas `variacao-*` do Cartaz, do Mapa e da Coluna. No Cartaz, “Sobre” dividido punha um terceiro desenho seguido; troquei a opção por nota na margem. Não vi as capturas das outras composições.
 - Resultado: typecheck sem erro; 101 de 101; 29 de 29 no Chrome 158, incluindo a distinção. Edge não repetido.
+
+## Segunda rodada de manutenção de 2026-12-07
+
+Ponto de partida: `melhorias-1` em `17aa430`, limpa e igual a `origin/melhorias-1`. Quatro revisões feitas por agentes, em paralelo e só lendo: acessibilidade e uso, segurança e privacidade, desempenho, testes e compatibilidade. Cada achado usado aqui foi conferido no código.
+
+Corrigido, cada um com teste que reprova sem a correção (conferido desfazendo a correção):
+
+- **Imagem reaproveitada podia ser apagada.** Enviar de novo uma imagem que já estava guardada havia mais de 24 horas não renovava a data; “Imagens sem uso” a listava e apagava, mesmo em uso num projeto aberto. Agora a data é renovada, e apagar passa pela fila dos projetos. Problema criado na rodada anterior.
+- **Projeto voltava da lixeira sozinho.** Um salvamento atrasado de outra janela recriava o projeto que acabara de ir para a lixeira. Agora o servidor recusa com 409 e a tela oferece “Salvar como cópia”. Lixeira e restaurar entraram na fila.
+- **Projeto aberto de arquivo não era gravado.** Aparecia “Salvo”, mas sumia ao voltar à lista. Agora é gravado antes de abrir; o campo de arquivo é limpo para aceitar o mesmo arquivo de novo.
+- **“Autorizo” podia aplicar um texto que a pessoa não viu.** Por 250 ms depois de digitar, a mudança na tela era a do texto anterior. Agora a mudança antiga some ao digitar e o botão só volta quando a nova aparece.
+- **Fim da revisão não era anunciado.** “Revisão em andamento.” ficava até 8 s depois do fim. Agora a tela diz “Revisão concluída” ou que não terminou. “Revisar de novo” limpa o erro antigo.
+- **Coluna, páginas internas abaixo de 940px.** “Como funciona” no Sobre começava fora da coluna (31px em vez de 96px em 768px; 18px em vez de 42px em 320px). O teste das páginas internas agora confere a margem.
+
+Testes: as URLs `file://` dos testes de navegador usam `pathToFileURL` (antes quebrariam no Linux). O teste de imagens sem uso cria o próprio projeto e passa sozinho. `scripts/` entrou no typecheck. A captura `03-direcoes` usa tela alta: as miniaturas em branco eram artefato da captura de página inteira, não defeito (reproduzido: rolando até elas, as quatro aparecem).
+
+CI: `.github/workflows/ci.yml`, só validação, com permissão de leitura e ações fixadas por SHA (conferidos com `git ls-remote`). **Não rodou ainda**: não foi enviado ao GitHub. Não validei o YAML com ferramenta; nesta máquina não há validador.
+
+Format e lint: o log Code Integrity do Windows registra os eventos 3033 e 3077 bloqueando `biome.exe` 2.6.10, que não tem assinatura digital, com o Controle Inteligente de Aplicativos em modo de aplicação. É limite desta máquina, não do projeto. Não executados aqui.
+
+Medições da revisão de desempenho (Windows 11, i5-13450HX, 16 GB, Node 26.13.1; uma execução quando não indicado). Nada disso foi alterado nesta rodada; ficam como linha de base:
+
+| Caso | Resultado |
+| --- | --- |
+| 300 páginas de 10 KB (abaixo do orçamento) | 671 ms; 62 100 achados; resposta de 33 MB; servidor parado por 520 ms |
+| 40 páginas de 1,4 MB | 8,4 s; servidor parado por 8,2 s (Parar não age nesse trecho) |
+| 20 sessões de revisão da pasta de 300 páginas | 506 MB de memória |
+| Tela de revisão com 62 mil achados, filtro de volta a “Todas” (5 execuções) | média 7,2 s, mediana 7,0 s; 1,45 GB no navegador |
+| Tela de revisão com 3 mil achados, mesmo filtro (5 execuções) | média 282 ms, mediana 263 ms |
+| Quatro direções e seus arquivos (50 execuções) | mediana abaixo de 0,5 ms |
+| ZIP (10 execuções) | mediana 7,7 ms |
+| Lista de 500 projetos com 30 versões (5 execuções) | mediana 205 ms |
+| Pacote da tela | JS 136,96 kB (48,85 kB gzip), CSS 13,71 kB |
+
+Capturas vistas nesta rodada, em folhas de contato: `01` a `07`, telas do app em 360, 768 e 1366px, as sete composições em 375 e 1280px, e as páginas internas de ofertas em 768px. Abertas em tamanho real: Vitrine ofertas 768, Coluna ofertas e sobre 768 e 1280. Achados antigos: Coluna 768 confirmado e corrigido; cartões da Vitrine em 768 são o mosaico da composição, legíveis (escolha, não defeito); Balcão liso e cartões do Índice e do Mapa em 320 não revistos de perto. Não há captura das composições em 768px na página inicial.
 
 ## Revisão de manutenção de 2026-12-07
 
@@ -176,6 +211,7 @@ Os casos 14 a 16 vieram da revisão adversarial.
 - Firefox, Safari, macOS, Linux e celular físico. O zoom foi simulado pelo tamanho da tela. Em 2026-12-05, Firefox e Linux não estavam disponíveis sem baixar algo (ver tarefa F).
 - `npm run format` e `npm run lint` desde 2026-12-05: bloqueados pelo Windows nesta máquina (repetido em 2026-12-07).
 - Atalho de arquivo dentro de repositório Git (sem permissão para criar atalho nesta máquina).
+- CI no GitHub Actions: escrito, mas não rodou. Linux nunca foi testado.
 - `tokens.json` em ferramentas externas.
 - Carga alta, uso longo e site com milhares de páginas.
 - Nova nota de design depois das correções.

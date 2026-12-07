@@ -48,8 +48,8 @@
 - Caminho conferido antes e depois de resolver atalhos e nomes curtos do Windows.
 - Gravação em arquivo temporário e troca de uma vez. Correções em fila.
 - Cada correção confere a impressão digital do arquivo, guarda cópia e só troca o trecho mostrado.
-- Projeto excluído vai para `dados/lixeira`. Apagar de vez exige `confirmo: true`, além da janela de confirmação.
-- Imagem enviada: tipo conferido pelo conteúdo; SVG recusado. Filtrar SVG por expressões não é confiável. Imagem repetida é recusada; o total guardado tem limite de 500 MB.
+- Projeto excluído vai para `dados/lixeira`. Apagar de vez exige `confirmo: true`, além da janela de confirmação. Gravar, mover para a lixeira, restaurar e apagar imagens sem uso passam pela mesma fila no servidor. Um salvamento atrasado de projeto que já foi gravado e não existe mais (foi para a lixeira em outra janela) é recusado com 409, em vez de recriar o projeto.
+- Imagem enviada: tipo conferido pelo conteúdo; SVG recusado. Filtrar SVG por expressões não é confiável. A mesma imagem duas vezes no mesmo projeto é recusada na tela. No servidor, conteúdo igual reaproveita o arquivo e renova a data dele, para “Imagens sem uso” não apagá-lo. O total guardado tem limite de 500 MB.
 - Imagens sem uso: o servidor refaz a lista antes de apagar, só apaga nomes válidos e exige `confirmo: true`. Imagens das últimas 24 horas não entram.
 - Prévia da pasta revisada: `.svg` vai com `Content-Security-Policy: sandbox`.
 - Revisão de pasta: orçamento de bytes e tempo, limite de pastas e profundidade, atalhos não seguidos. Parar cancela o pedido; o servidor para quando a conexão fecha.
