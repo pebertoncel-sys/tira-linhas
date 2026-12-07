@@ -10,9 +10,9 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run format`                                     | Passou                                               |
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
 | `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 99 de 99 (2026-12-07)                                |
+| `npm test`                                           | 101 de 101 (2026-12-07)                              |
 | `npm run build`                                      | Passou                                               |
-| `npm run test:e2e`                                   | 28 de 28 no Chrome 158 e no Edge 158                 |
+| `npm run test:e2e`                                   | 29 de 29 no Chrome 158 (2026-12-07); Edge: 28 de 28 em 2026-12-05 |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
 | Servidor em porta própria                            | Tela: 200. API sem código: 403                       |
 
@@ -84,6 +84,15 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Achado e corrigido: as fontes do `tokens.json` sempre caíam em `sans-serif`, até as serifadas, como Newsreader. Agora usam a mesma reserva do CSS gerado (`Georgia, Times New Roman, serif`).
 - Dois testes de unidade novos: reserva das fontes e formato DTCG (cor em objeto sRGB coerente com o hex, medida em px). O teste não roda o Style Dictionary; essa conferência foi feita à parte e não se repete sozinha.
 - Resultado: typecheck sem erro; 99 de 99; 28 de 28 no Chrome 158. Figma não testado.
+
+## Mudança de 2026-12-07: variação dentro de cada composição
+
+- Duas opções consideradas: variar a abertura (mais visível, mas mexe no que o teste de distinção mede) ou variar as seções de baixo. Fiquei com a mais simples, a segunda.
+- `ALTERNATIVAS` em `src/core/site.ts`: para cada composição, duas opções de formato em até quatro seções, só as que combinam com ela. A semente da direção escolhe; a mesma direção dá sempre o mesmo site. Seção travada continua como está.
+- A abertura e as ofertas não mudam. As páginas internas medidas no teste de distinção também não.
+- Testes: dois de unidade (opções válidas, abertura e ofertas fixas, ao menos quatro combinações por composição, mesma semente dá o mesmo site, semente estranha não quebra). Um no navegador: todas as combinações de cada composição, em 320 e 1280px, com axe e sem rolagem lateral.
+- Vi as capturas `variacao-*` do Cartaz, do Mapa e da Coluna. No Cartaz, “Sobre” dividido punha um terceiro desenho seguido; troquei a opção por nota na margem. Não vi as capturas das outras composições.
+- Resultado: typecheck sem erro; 101 de 101; 29 de 29 no Chrome 158, incluindo a distinção. Edge não repetido.
 
 ## Revisão visual de 2026-12-05
 

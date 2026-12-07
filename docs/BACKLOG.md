@@ -11,7 +11,7 @@ Ordem por risco e valor. Opinião nossa, ainda sem retorno de usuários.
 
 ## P1
 
-5. Mais composições e mais variação dentro de cada uma. As páginas internas seguem a composição no computador e no celular, pela medida geométrica; falta ver se pessoas percebem.
+5. Mais composições. Desde 2026-12-07 cada composição varia as seções de baixo (como funciona, sobre, perguntas, chamada final) pela semente da direção; a abertura e as ofertas ficam fixas. Falta variar a abertura sem perder a distinção. As páginas internas seguem a composição no computador e no celular, pela medida geométrica; falta ver se pessoas percebem.
 6. JSX, Vue e SCSS: a leitura sem correção existe desde 2026-12-07. Falta testar em projetos reais, ler Svelte e Astro e decidir se algum achado pode ter correção.
 7. `tokens.json`: testado no Style Dictionary 5.8 em 2026-12-07. Falta o Figma (Tokens Studio ou variáveis).
 8. Git: a lista de mudanças sem rodar o git existe desde 2026-12-07 (índice versões 2 e 3, SHA-1). Falta: índice versão 4, SHA-256, worktree e submódulo, arquivos novos fora do Git e teste no navegador da lista na tela.
@@ -20,7 +20,7 @@ Ordem por risco e valor. Opinião nossa, ainda sem retorno de usuários.
 11. Nome antigo: se o nome mudar duas vezes sem a pessoa resolver o aviso, só o primeiro nome é procurado.
 12. Achados leves da revisão visual de 2026-12-05: Coluna em 768px, cartões apertados no Índice, no Mapa e na Vitrine, e desenho liso no Balcão. Confirmar se as miniaturas em branco em `03-direcoes` são só da captura.
 
-Feito em 2026-12-05: aviso do nome antigo, lixeira com lista, imagens próprias, jargão fora da tela. Em 2026-12-07: leitura de JSX, Vue, SCSS e LESS; lista de mudanças do Git sem rodar o git; `tokens.json` no Style Dictionary.
+Feito em 2026-12-05: aviso do nome antigo, lixeira com lista, imagens próprias, jargão fora da tela. Em 2026-12-07: leitura de JSX, Vue, SCSS e LESS; lista de mudanças do Git sem rodar o git; `tokens.json` no Style Dictionary; variação das seções de baixo dentro de cada composição.
 
 ## P2
 
