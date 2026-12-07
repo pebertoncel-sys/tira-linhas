@@ -459,19 +459,29 @@ test('tela baixa e zoom: a barra fixa não cobre o campo em foco', { timeout: 60
 test('destravar pelo teclado atualiza o nome antigo, avisa e pode ser desfeito', { timeout: 60_000 }, async () => {
   const { p, erros } = await pagina();
   await ateDirecoes(p);
+  // Ao trocar de tela, o app leva o foco para o conteúdo logo depois do clique (2 a 6 ms medidos). Uma tecla enviada
+  // antes disso cai no conteúdo, não no resumo, e a seção não abre: foi a falha do CI em f61bc22.
+  const focoAssentado = () => p.waitForFunction(() => document.activeElement?.id === 'conteudo');
   await p
     .getByRole('button', { name: /^Usar esta: / })
     .first()
     .click();
   await p.getByRole('heading', { name: 'Protótipo' }).waitFor();
+  await focoAssentado();
   const item = () => p.locator('.secao-item').filter({ has: p.locator('summary strong', { hasText: /^Sobre$/ }) });
   const trava = () => item().getByLabel(/^Travar/);
+  // A caixa só existe para o teclado com a seção aberta; se não abriu, a falha diz isso.
+  const abertaComCaixa = () => trava().waitFor({ state: 'visible', timeout: 5000 });
   await item().locator('summary').press('Enter');
+  await abertaComCaixa();
   await trava().press('Space');
   await p.getByRole('button', { name: 'Pedido' }).click();
+  await focoAssentado();
   await p.getByLabel('Nome', { exact: true }).fill('Forno Novo');
   await p.getByRole('button', { name: 'Protótipo' }).click();
+  await focoAssentado();
   await item().locator('summary', { hasText: 'texto do pedido antigo' }).press('Enter');
+  await abertaComCaixa();
   assert.equal(await item().getByLabel('Título').inputValue(), 'Sobre Padaria Aurora');
   await axe(p, 'seção com texto antigo');
   await trava().press('Space');

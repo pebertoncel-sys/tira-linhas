@@ -95,6 +95,16 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Vi as capturas `variacao-*` do Cartaz, do Mapa e da Coluna. No Cartaz, “Sobre” dividido punha um terceiro desenho seguido; troquei a opção por nota na margem. Não vi as capturas das outras composições.
 - Resultado: typecheck sem erro; 101 de 101; 29 de 29 no Chrome 158, incluindo a distinção. Edge não repetido.
 
+## Teste instável: destravar pelo teclado, 2026-12-07
+
+Falha: “destravar pelo teclado atualiza o nome antigo” esperava “Sobre Forno Novo” e leu “Sobre Padaria Aurora”. Aconteceu uma vez no Edge local e uma no CI em `f61bc22` (job `navegador`, `fluxo.test.ts:478`). O artefato `capturas` não ajuda: esse teste não tira captura. Sozinho, o teste passou 20 de 20 no Chrome; com os três testes anteriores, 8 de 8.
+
+Causa confirmada, no teste: ao trocar de tela, o app leva o foco para o conteúdo (`#conteudo`) num `useEffect`, que roda depois da pintura; medido, o foco chega de 2 a 6 ms depois que o clique volta para o teste (12 de 12 vezes, Chrome e Edge). O teste apertava Enter no resumo da seção logo depois do clique; quando o foco do app chegava entre o foco do resumo e a tecla, a seção não abria, o Space ia para uma caixa escondida sem erro, e o título ficava o antigo. Reproduzido encenando essa ordem: seção fechada e “Sobre Padaria Aurora”, o mesmo valor do CI. O app está certo: levar o foco ao conteúdo é intencional, e uma pessoa não tecla em 6 ms.
+
+Correção, só no teste: depois de cada troca de tela, espera o foco chegar a `#conteudo` antes de teclar; antes do Space, confere que a caixa está visível, para a falha dizer que a seção não abriu. Nenhum prazo aumentado. Depois: o teste passou 10 de 10 sozinho no Chrome e 10 de 10 no Edge; navegador 35 de 35 no Chrome e no Edge; `npm test` 147 de 147; typecheck, build e `biome ci` sem erros. Não foi rodado no Linux do CI.
+
+Risco parecido, não confirmado: em “lista do Git” (`fluxo.test.ts`, perto da linha 700), o fim da revisão leva o foco ao resultado com `setTimeout(0)`, e o teste aperta Enter no resumo logo depois.
+
 ## Item 16 do backlog, 2026-12-07: memória das prévias
 
 Causa confirmada: `vivas` (`server/previa.ts`) limitava só a quantidade, em 40. Origens: site gerado do protótipo (só textos; imagens e fontes são lidas do disco a cada pedido), código colado (até 6 MB, limite do corpo do pedido) e pasta (só o caminho).
@@ -122,7 +132,7 @@ Escolhido entre os limites restantes por ser o de maior valor e menor risco: o a
 
 Mudança: caminho que começa com duas barras (`\\`, `//`, inclusive `\\?\UNC\`) é recusado com mensagem própria antes de qualquer acesso; o resultado do `realpath` passa pela mesma conferência. Teste novo em `pasta.test.ts`, só com loopback: sem a correção reprovou (“Pasta não encontrada”, ou seja, o caminho foi tentado); com ela passa, e uma pasta local continua abrindo. A conferência depois do `realpath` não tem teste. Também é recusado `\\?\C:\…`, forma longa de caminho local, rara de digitar. Unidade mapeada e `subst` não são detectadas.
 
-Verificações depois da mudança: typecheck; `npm test` 141 de 141; `biome ci` sem erros (2 avisos antigos); navegador 35 de 35 no Chrome. No Edge, uma execução teve 34 de 35: “destravar pelo teclado atualiza o nome antigo” mostrou o nome antigo; o teste não toca no código mudado e passou 5 de 5 sozinho no Edge, então é tratado como instável.
+Verificações depois da mudança: typecheck; `npm test` 141 de 141; `biome ci` sem erros (2 avisos antigos); navegador 35 de 35 no Chrome. No Edge, uma execução teve 34 de 35: “destravar pelo teclado atualiza o nome antigo” mostrou o nome antigo; o teste não toca no código mudado e passou 5 de 5 sozinho no Edge. A mesma falha derrubou o CI em `f61bc22` (execução 47932086023, Linux, Chrome 158.0.8127.88); a causa está em “Teste instável: destravar pelo teclado”.
 
 ## Terceira rodada de manutenção de 2026-12-07: itens 14, 15 e 16 do backlog
 
