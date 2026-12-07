@@ -4,17 +4,18 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 
 ## Verificações
 
-| Comando                                              | Resultado                                                              |
-| ---------------------------------------------------- | ---------------------------------------------------------------------- |
-| `npm ci` em cópia nova                               | Passou; 0 vulnerabilidades conhecidas no `npm audit`                   |
-| `npm run format`                                     | Passou                                                                 |
-| `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05                         |
-| `npm run typecheck`                                  | Passou                                                                 |
-| `npm test`                                           | 131 de 131 (2026-12-07, segunda rodada)                                |
-| `npm run build`                                      | Passou                                                                 |
-| `npm run test:e2e`                                   | 34 de 34 no Chrome 158 e 34 de 34 no Edge (2026-12-07, segunda rodada) |
-| `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado                     |
-| Servidor em porta própria                            | Tela: 200. API sem código: 403                                         |
+| Comando                                              | Resultado                                                                            |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| `npm ci` em cópia nova                               | Passou; 0 vulnerabilidades conhecidas no `npm audit`                                 |
+| `npm run format`                                     | Passou até 2026-12-04; bloqueado de 2026-12-05 até a segunda rodada de 2026-12-07    |
+| `npm run lint`                                       | Passou até 2026-12-04; bloqueado de 2026-12-05 até a segunda rodada de 2026-12-07    |
+| `biome ci` (2026-12-07, terceira rodada)             | Passa depois da correção mecânica; antes, 32 erros e 2 avisos, os do CI de `7d86106` |
+| `npm run typecheck`                                  | Passou                                                                               |
+| `npm test`                                           | 141 de 141 (2026-12-07, terceira rodada, depois do item 22)                          |
+| `npm run build`                                      | Passou                                                                               |
+| `npm run test:e2e`                                   | 35 de 35 no Chrome 158 e 35 de 35 no Edge (2026-12-07, terceira rodada)              |
+| `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado                                   |
+| Servidor em porta própria                            | Tela: 200. API sem código: 403                                                       |
 
 Falhas encontradas no caminho e corrigidas: `npm test` falhava em cópia nova por faltar o build; a etapa Protótipo ficou sem título principal em tela estreita; a revisão com a opção de Git podia executar comando da pasta.
 
@@ -93,6 +94,62 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Testes: dois de unidade (opções válidas, abertura e ofertas fixas, ao menos quatro combinações por composição, mesma semente dá o mesmo site, semente estranha não quebra). Um no navegador: todas as combinações de cada composição, em 320 e 1280px, com axe e sem rolagem lateral.
 - Vi as capturas `variacao-*` do Cartaz, do Mapa e da Coluna. No Cartaz, “Sobre” dividido punha um terceiro desenho seguido; troquei a opção por nota na margem. Não vi as capturas das outras composições.
 - Resultado: typecheck sem erro; 101 de 101; 29 de 29 no Chrome 158, incluindo a distinção. Edge não repetido.
+
+## Item 22 do backlog, 2026-12-07: caminho de rede
+
+Escolhido entre os limites restantes por ser o de maior valor e menor risco: o app promete só ler o computador da pessoa, e `abrirPasta` (`server/pasta.ts`), única entrada de caminho da tela e da linha de comando, aceitava `\\servidor\pasta`. `path.isAbsolute` aceita caminho UNC, e o `realpath` já fazia o acesso pela rede.
+
+Mudança: caminho que começa com duas barras (`\\`, `//`, inclusive `\\?\UNC\`) é recusado com mensagem própria antes de qualquer acesso; o resultado do `realpath` passa pela mesma conferência. Teste novo em `pasta.test.ts`, só com loopback: sem a correção reprovou (“Pasta não encontrada”, ou seja, o caminho foi tentado); com ela passa, e uma pasta local continua abrindo. A conferência depois do `realpath` não tem teste. Também é recusado `\\?\C:\…`, forma longa de caminho local, rara de digitar. Unidade mapeada e `subst` não são detectadas.
+
+Verificações depois da mudança: typecheck; `npm test` 141 de 141; `biome ci` sem erros (2 avisos antigos); navegador 35 de 35 no Chrome. No Edge, uma execução teve 34 de 35: “destravar pelo teclado atualiza o nome antigo” mostrou o nome antigo; o teste não toca no código mudado e passou 5 de 5 sozinho no Edge, então é tratado como instável.
+
+## Terceira rodada de manutenção de 2026-12-07: itens 14, 15 e 16 do backlog
+
+Ponto de partida: `melhorias-1` em `7d86106`, sem mudanças locais além da pasta `.manus/` (fora do Git, não mexida). Cinco investigações em paralelo, só lendo e medindo: tela com muitos achados, servidor durante a revisão, memória das sessões, riscos da mudança e testes. Cada achado usado aqui foi conferido no código ou medido.
+
+Causas confirmadas:
+
+- **#14**: desenhar 62 mil itens na tela é o custo (montar a lista leva 61 ms e filtrar 1 ms; voltar a “Todas” leva 7,8 s).
+- **#15**: `revisarArquivos` analisava todos os arquivos de uma vez, sem ceder a vez; o Parar só era visto no fim. Um arquivo leva até cerca de 250 ms (o limite de leitura é 1,5 MB), então ceder a vez a cada arquivo basta.
+- **#16**: as sessões saíam por ordem de chegada, não de uso, e cada uma guardava todos os achados (cerca de 25 MB com 62 mil).
+
+Mudanças:
+
+- Servidor: a análise roda um arquivo por vez, cede a vez (`setImmediate`) e confere o Parar entre eles. `src/audit` continua sem `node:`; a pausa vem de quem chama. Só a revisão mais nova de uma sessão grava o resultado.
+- Servidor: no máximo 1000 achados listados, 100 por regra, do mais grave para o menos grave. O resto vira um resumo por regra no fim, sem correção, e a lista de limites diz quantos foram listados de quantos.
+- Sessões: usar uma sessão a renova; o conjunto tem orçamento estimado de 64 MB e máximo de 20; sai a menos usada, e por último a que tem correção feita. A sessão em uso nunca sai.
+- Tela: 200 achados por vez e “Mostrar mais”, que leva o foco ao primeiro item novo e anuncia quantos aparecem. Trocar o filtro volta ao primeiro bloco. O relatório baixado continua com todos os achados.
+- Tela: se o Desfazer falha porque a sessão terminou, a mensagem diz onde está a cópia do original. Sem teste automático.
+
+Testes novos: `tests/unit/escala.test.ts` (4), três em `pasta.test.ts`, dois em `servidor.test.ts` e um de navegador (paginação, foco e axe). Cada correção foi desfeita sozinha, uma por vez, e o teste correspondente reprovou nas 12 (ceder a vez, conferir o Parar, pausa por arquivo, guarda da revisão mais nova, limite total, resumo por arquivo, renovar ao usar, orçamento em bytes, prioridade de quem tem correção, 200 por vez, foco no primeiro novo, filtro volta ao começo). O teste do Parar não pegava a falta da conferência por arquivo; foi reforçado (Parar a 1/4 do tempo deve responder em menos de 1/3 do total) e passou a pegar.
+
+Medições (Windows 11, i5-13450HX, 16 GB, Node 26.13.1, Chrome 158; mesmos scripts e dados antes e depois, no mesmo dia; a linha de base foi medida nesta rodada antes da mudança):
+
+| Caso                                                                                | Antes                                            | Depois                                                                                      |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------ | ------------------------------------------------------------------------------------------- |
+| Tela, 300 páginas de 10 KB: voltar a “Todas” (5 execuções)                          | média 8 269 ms, mediana 7 756 ms; 62 136 achados | média 13,9 ms, mediana 13,6 ms; 753 achados                                                 |
+| O mesmo, com o limite do servidor desligado só para medir a paginação (3 execuções) | —                                                | média 11,3 ms com 62 136 achados; 200 itens na tela; 47 MB de heap na página (antes 258 MB) |
+| Tela, 15 páginas: voltar a “Todas” (5 execuções)                                    | média 277 ms; 3 141 achados                      | média 12,9 ms; 495 achados                                                                  |
+| Servidor, 40 páginas de 1,4 MB: maior parada (5 execuções)                          | média 5 422 ms                                   | média 203 ms                                                                                |
+| Parar pedido 1 s depois do início (5 execuções)                                     | média 4 543 ms                                   | média 50 ms                                                                                 |
+| Parar pedido aos 50 ms (5 execuções)                                                | média 4,9 ms                                     | média 4,0 ms                                                                                |
+| 20 sessões da pasta de 300 páginas, memória retida pela API (3 execuções)           | 498,5 MB                                         | 1,0 MB                                                                                      |
+| O mesmo, com o limite do servidor desligado só para medir o orçamento (3 execuções) | —                                                | 21,5 MB                                                                                     |
+
+A queda de memória com o limite ligado vem quase toda do limite de achados; o orçamento em bytes, sozinho, levou de 498,5 para 21,5 MB. A revisão de 40 páginas grandes levou 5,2 s em vez de 5,6 s, com 506 achados em vez de 7 038.
+
+Biome: nesta rodada o `biome.exe` rodou. `biome ci` aponta 32 erros e 2 avisos, os mesmos do CI de `7d86106`, conferido rodando o biome numa cópia de `7d86106` com e sem os arquivos desta rodada (em LF, como no CI). Na pasta inteira, `biome ci .` trava com erro interno do biome em `.manus/`, pasta que não está no Git. Com `core.autocrlf=true`, três arquivos não mexidos acusam formatação só por fim de linha CRLF na cópia local.
+
+Correção do biome, pedida depois do relatório: `biome check --write` em `src`, `server`, `tests`, `scripts`, `docs`, `.github` e `README.md` (formatação e ordem de imports, 29 arquivos), mais duas correções à mão: `fontes.ts` sem atribuição dentro de `return void (...)` e `tokens.test.ts` com `forEach` em bloco. `biome ci` passa; ficam 2 avisos de `innerText` em `fluxo.test.ts`, mantidos porque `textContent` incluiria texto escondido. Nenhum arquivo de licença, gerado ou de dependência mudou. O CI no GitHub não foi visto verde: nada foi enviado.
+
+Limites conhecidos, não resolvidos:
+
+- O código colado (até 6 MB, um arquivo) ainda é analisado de uma vez.
+- As prévias (`vivas`) ainda não têm limite em bytes.
+- Achados do navegador de arquivos cujos achados de código foram resumidos podem aparecer de novo na lista.
+- Depois de aplicar ou desfazer uma correção, a lista volta aos 200 primeiros.
+- O orçamento de 64 MB é uma estimativa pelo tamanho dos textos, não medição da memória.
+- Os testes de navegador completos rodaram antes de quatro ajustes pequenos (texto do limite no código colado, quebra de linha em dois trechos, atribuição de `vez` sem expressão). Depois deles rodaram `npm test`, o typecheck e os quatro testes de navegador da revisão.
 
 ## Segunda rodada de manutenção de 2026-12-07
 
@@ -209,9 +266,9 @@ Os casos 14 a 16 vieram da revisão adversarial.
 
 - Pessoas reais, leitor de tela e tecnologia assistiva.
 - Firefox, Safari, macOS, Linux e celular físico. O zoom foi simulado pelo tamanho da tela. Em 2026-12-05, Firefox e Linux não estavam disponíveis sem baixar algo (ver tarefa F).
-- `npm run format` e `npm run lint` desde 2026-12-05: bloqueados pelo Windows nesta máquina (repetido em 2026-12-07).
+- `npm run format` e `npm run lint` de 2026-12-05 até a segunda rodada de 2026-12-07: bloqueados pelo Windows nesta máquina. Na terceira rodada o `biome.exe` rodou e os 32 erros antigos foram corrigidos.
 - Atalho de arquivo dentro de repositório Git (sem permissão para criar atalho nesta máquina).
-- CI no GitHub Actions: escrito, mas não rodou. Linux nunca foi testado.
+- CI no GitHub Actions: rodou depois do envio de `7d86106` e reprovou em `npx biome ci .` (32 erros antigos de formatação e lint); as etapas seguintes não rodaram. Corrigidos localmente na terceira rodada, sem envio. Linux nunca foi testado.
 - `tokens.json` em ferramentas externas.
 - Carga alta, uso longo e site com milhares de páginas.
 - Nova nota de design depois das correções.
