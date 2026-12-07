@@ -105,13 +105,21 @@ async function listar(raiz: string, sinal: AbortSignal | undefined, venceu: () =
   return l;
 }
 
+/** Caminho de rede (\\servidor\pasta, //servidor/pasta, \\?\UNC\…): abrir faria acesso pela rede. */
+const deRede = (c: string) => /^[\\/]{2}/.test(c);
+const NA_REDE = 'Esta é uma pasta na rede. O Tira-linhas só lê pastas deste computador: copie o site para cá.';
+
 export async function abrirPasta(caminho: string): Promise<string> {
   const limpo = caminho.trim().replace(/^"|"$/g, '');
+  // Antes de qualquer acesso ao disco: nem o realpath pode tocar a rede.
+  if (deRede(limpo)) throw new ErroUsuario(NA_REDE);
   if (!path.isAbsolute(limpo))
     throw new ErroUsuario('Escreva o caminho completo da pasta, por exemplo C:\\sites\\meu-site.');
   const real = await realpath(limpo).catch(() => {
     throw new ErroUsuario('Pasta não encontrada. Confira o caminho.', 404);
   });
+  // Atalho ou junção local que leva a uma pasta na rede: nada é lido dali.
+  if (deRede(real)) throw new ErroUsuario(NA_REDE);
   if (!(await stat(real)).isDirectory()) throw new ErroUsuario('O caminho é de um arquivo. Informe a pasta.');
   if (path.parse(real).root === real) throw new ErroUsuario('Informe a pasta do site, não o disco inteiro.');
   return real;

@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { after, test } from 'node:test';
-import { INTERROMPIDA, revisarPasta, type Sessao } from '../../server/pasta.ts';
+import { abrirPasta, INTERROMPIDA, revisarPasta, type Sessao } from '../../server/pasta.ts';
 import { MAX_POR_REGRA, MAX_TOTAL } from '../../src/audit/estatico.ts';
 
 const tmp = await mkdtemp(path.join(tmpdir(), 'tl-pasta-'));
@@ -186,4 +186,19 @@ test('pasta: muitos achados em muitos arquivos são limitados no total, com avis
   assert.ok(resumos.length > 0);
   assert.match(r.limites.join('\n'), /Foram listados \d+ de \d+ achados; o resto aparece resumido por regra/);
   assert.equal(s.achados.length, r.achados.length, 'a sessão guarda a mesma lista limitada');
+});
+
+test('pasta: caminho de rede é recusado antes de qualquer acesso, e pasta local continua abrindo', async () => {
+  // Só endereço de loopback: mesmo sem a correção, nada sai da máquina.
+  const caminhos = [
+    String.raw`\\127.0.0.1\tl-inexistente`,
+    '//127.0.0.1/tl-inexistente',
+    String.raw`\\?\UNC\127.0.0.1\tl-inexistente`,
+    String.raw` "\\127.0.0.1\x" `,
+  ];
+  for (const c of caminhos) {
+    await assert.rejects(abrirPasta(c), { message: /pasta na rede/, status: 400 }, c);
+  }
+  const d = await site('local-ok', { 'index.html': '<!doctype html><html lang="pt"><title>t</title></html>' });
+  assert.equal(await abrirPasta(d), d);
 });
