@@ -360,6 +360,36 @@ test('código colado grande: parar no meio encerra a análise e o próximo funci
   assert.ok(depois.corpo.achados.length > 2);
 });
 
+test('código colado grande: parar enquanto espera na fila não abre thread e o próximo funciona', async () => {
+  const { analisesColadas } = await import('../../server/colado.ts');
+  const iniciadas = analisesColadas.iniciadas;
+  const interrompidas = analisesColadas.interrompidas;
+  // A ocupa a vez; B chega e espera na fila atrás dele.
+  const a = post('revisar/html', { html: coladoGrande });
+  await ate(() => analisesColadas.emAndamento === 1, 'a primeira análise não começou');
+  const b = request(new URL('/api/revisar/html', app.url), {
+    method: 'POST',
+    headers: { 'x-tira-linhas': token, 'content-type': 'application/json' },
+  });
+  b.on('error', () => {});
+  b.end(JSON.stringify({ html: coladoGrande }));
+  try {
+    await ate(() => analisesColadas.naFila === 1, 'a segunda análise não chegou à fila');
+    assert.equal(analisesColadas.emAndamento, 1, 'só a primeira roda');
+  } finally {
+    b.destroy();
+  }
+  assert.equal((await a).status, 200);
+  // Chega a vez de B: como foi parado, sai da fila sem abrir thread.
+  await ate(() => analisesColadas.naFila === 0 && analisesColadas.emAndamento === 0, 'a fila não andou');
+  assert.equal(analisesColadas.iniciadas, iniciadas + 1, 'B não abriu thread');
+  assert.equal(analisesColadas.interrompidas, interrompidas, 'nenhuma thread foi encerrada: B nem começou');
+  const depois = await post('revisar/html', { html: '<!doctype html><html><body><img src="x.png"></body></html>' });
+  assert.equal(depois.status, 200);
+  assert.ok(depois.corpo.achados.length > 2);
+  assert.equal(analisesColadas.iniciadas, iniciadas + 2);
+});
+
 /* Casos achados pela revisão adversarial */
 test('adversarial: abrir uma pasta não executa filtro do Git dela', async () => {
   const d = path.join(tmp, 'git-hostil');

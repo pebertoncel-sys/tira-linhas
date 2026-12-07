@@ -11,7 +11,7 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado de 2026-12-05 até a segunda rodada de 2026-12-07    |
 | `biome ci` (2026-12-07, terceira rodada)             | Passa depois da correção mecânica; antes, 32 erros e 2 avisos, os do CI de `7d86106` |
 | `npm run typecheck`                                  | Passou                                                                               |
-| `npm test`                                           | 149 de 149 (2026-12-07, depois do código colado em thread)                           |
+| `npm test`                                           | 150 de 150 (2026-12-07, depois do teste de parar na fila)                            |
 | `npm run build`                                      | Passou                                                                               |
 | `npm run test:e2e`                                   | 35 de 35 no Chrome 158 e 35 de 35 no Edge (2026-12-07, terceira rodada)              |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado                                   |
@@ -101,9 +101,9 @@ Falha: “destravar pelo teclado atualiza o nome antigo” esperava “Sobre For
 
 Causa confirmada, no teste: ao trocar de tela, o app leva o foco para o conteúdo (`#conteudo`) num `useEffect`, que roda depois da pintura; medido, o foco chega de 2 a 6 ms depois que o clique volta para o teste (12 de 12 vezes, Chrome e Edge). O teste apertava Enter no resumo da seção logo depois do clique; quando o foco do app chegava entre o foco do resumo e a tecla, a seção não abria, o Space ia para uma caixa escondida sem erro, e o título ficava o antigo. Reproduzido encenando essa ordem: seção fechada e “Sobre Padaria Aurora”, o mesmo valor do CI. O app está certo: levar o foco ao conteúdo é intencional, e uma pessoa não tecla em 6 ms.
 
-Correção, só no teste: depois de cada troca de tela, espera o foco chegar a `#conteudo` antes de teclar; antes do Space, confere que a caixa está visível, para a falha dizer que a seção não abriu. Nenhum prazo aumentado. Depois: o teste passou 10 de 10 sozinho no Chrome e 10 de 10 no Edge; navegador 35 de 35 no Chrome e no Edge; `npm test` 147 de 147; typecheck, build e `biome ci` sem erros. Não foi rodado no Linux do CI.
+Correção, só no teste: depois de cada troca de tela, espera o foco chegar a `#conteudo` antes de teclar; antes do Space, confere que a caixa está visível, para a falha dizer que a seção não abriu. Nenhum prazo aumentado. Depois: o teste passou 10 de 10 sozinho no Chrome e 10 de 10 no Edge; navegador 35 de 35 no Chrome e no Edge; `npm test` 147 de 147; typecheck, build e `biome ci` sem erros. Depois, num contêiner Docker local (Debian 12, Node 22.18.0, Chrome 158.0.8127.107; não é o runner do GitHub): o teste passou 15 de 15 sozinho, navegador 35 de 35, `npm test` 149 de 149, typecheck, build e `biome ci .` sem erros. No GitHub Actions, a execução 47941346314 em `f681dd0` passou nos quatro jobs (`conferir` em 22.x, 22.18.0 e 24.x; `navegador`).
 
-Risco parecido, não confirmado: em “lista do Git” (`fluxo.test.ts`, perto da linha 700), o fim da revisão leva o foco ao resultado com `setTimeout(0)`, e o teste aperta Enter no resumo logo depois.
+Risco parecido, não confirmado: em “lista do Git” (`fluxo.test.ts`, perto da linha 700), o fim da revisão leva o foco ao resultado com `setTimeout(0)`, e o teste aperta Enter no resumo logo depois. Investigado com uma sonda que repete os passos do teste e registra a ordem na página (Windows, Chrome 158, Node 26.13.1): 33 de 33 vezes o foco foi ao “Resultado” de 4 a 7 ms depois de o andamento ficar vazio, e o teste só focou o resumo de 299 a 344 ms depois; a lista abriu nas 33. A corrida não se reproduziu; o teste não mudou.
 
 ## Item 15 do backlog, 2026-12-07: código colado
 
@@ -127,7 +127,7 @@ O pedido ficou cerca de 100 ms mais lento: a thread nova e a cópia do texto par
 
 Verificações: typecheck; `npm test` 149 de 149; build; `biome ci` sem erros fora de `.manus/` (2 avisos antigos; os JSON dessa pasta, fora do Git, fazem o Biome falhar por dentro); navegador 35 de 35 no Chrome e 35 de 35 no Edge; `git diff --check`.
 
-Não verificado: Node 22 (o CI usa 22; aqui só o 26) e Linux.
+Depois, em contêiner Docker local (Debian 12, Node 22.18.0): `npm test` 149 de 149 e a thread com arquivo `.ts` funcionou; parar enquanto espera na fila não abriu thread e a análise seguinte rodou normalmente (3 de 3, por sonda). No GitHub Actions, a execução 47941346314 em `f681dd0` passou. Depois disso, teste permanente para parar na fila (`servidor.test.ts`): o segundo pedido espera atrás do primeiro, é parado, sai da fila sem abrir thread, `interrompidas` não muda e o pedido seguinte funciona. Para observar isso, `analisesColadas` ganhou `naFila` e `iniciadas`, só contadores. Sem a conferência do sinal antes de abrir a thread, o teste reprova. Passou 5 de 5 no Windows com Node 26.13.1; `npm test` 150 de 150 no Windows e no contêiner com Node 22.18.0.
 
 ## Item 16 do backlog, 2026-12-07: memória das prévias
 

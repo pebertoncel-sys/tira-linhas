@@ -10,8 +10,11 @@ export interface RevisaoColada {
   resumidas: number;
 }
 
-/** Para os testes: quantas análises estão rodando e quantas foram encerradas por Parar. */
-export const analisesColadas = { emAndamento: 0, interrompidas: 0 };
+/**
+ * Para os testes: quantas esperam a vez, quantas estão rodando, quantas threads já foram abertas e quantas
+ * foram encerradas por Parar.
+ */
+export const analisesColadas = { naFila: 0, emAndamento: 0, iniciadas: 0, interrompidas: 0 };
 
 let fila: Promise<unknown> = Promise.resolve();
 
@@ -21,7 +24,11 @@ let fila: Promise<unknown> = Promise.resolve();
  * não multiplicar. Se a pessoa parar, a análise é encerrada: ela só lê, não grava nada.
  */
 export function revisarColado(html: string, nome: string, sinal?: AbortSignal): Promise<RevisaoColada> {
-  const vez = fila.then(() => emThread(html, nome, sinal));
+  analisesColadas.naFila++;
+  const vez = fila.then(() => {
+    analisesColadas.naFila--;
+    return emThread(html, nome, sinal);
+  });
   fila = vez.catch(() => {});
   return vez;
 }
@@ -31,6 +38,7 @@ function emThread(html: string, nome: string, sinal?: AbortSignal): Promise<Revi
     if (sinal?.aborted) return falha(new ErroUsuario(INTERROMPIDA, 499));
     const w = new Worker(new URL('./colado-tarefa.ts', import.meta.url), { workerData: { html, nome } });
     analisesColadas.emAndamento++;
+    analisesColadas.iniciadas++;
     let resultado: RevisaoColada | undefined;
     let erro: unknown;
     let parou = false;
