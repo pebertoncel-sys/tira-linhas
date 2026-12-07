@@ -264,6 +264,17 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           {ab.git && (
             <Aviso tipo="atencao">
               Esta pasta usa Git. Guarde seu trabalho antes de corrigir. As correções mexem só no trecho mostrado.
+              {(ab.gitMudados?.length ?? 0) > 0 && (
+                <details>
+                  <summary>Arquivos com mudanças ainda fora do Git ({ab.gitMudados?.length})</summary>
+                  <ul>
+                    {ab.gitMudados?.slice(0, 20).map((m) => (
+                      <li key={m}>{m}</li>
+                    ))}
+                  </ul>
+                  {(ab.gitMudados?.length ?? 0) > 20 && <p>E mais {(ab.gitMudados?.length ?? 0) - 20}.</p>}
+                </details>
+              )}
             </Aviso>
           )}
           {feitas.length > 0 && (

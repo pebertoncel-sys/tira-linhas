@@ -263,6 +263,7 @@ test('adversarial: abrir uma pasta não executa filtro do Git dela', async () =>
   const r = await post('revisar/pasta', { pasta: d });
   assert.equal(r.status, 200);
   assert.equal(r.corpo.git, true);
+  assert.deepEqual(r.corpo.gitMudados, ['index.html'], 'lista lida do índice, sem rodar o git');
   assert.ok(!(await readdir(d)).includes('PROVA.txt'));
 });
 

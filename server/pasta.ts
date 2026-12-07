@@ -4,6 +4,7 @@ import path from 'node:path';
 import { type ArquivoLido, aplicarTrocas, diferenca, type LinhaDif, revisarArquivos } from '../src/audit/estatico.ts';
 import type { Achado, Correcao } from '../src/core/tipos.ts';
 import { FONTE } from '../src/audit/fontes.ts';
+import { mudancasGit } from './git.ts';
 import { caminhoSeguro, DADOS, ErroUsuario, impressao } from './caminhos.ts';
 import { gravarInteiro } from './projetos.ts';
 
@@ -17,6 +18,7 @@ export interface Revisao {
   achados: Achado[];
   limites: string[];
   git: boolean;
+  gitMudados?: string[];
 }
 
 export interface Feita {
@@ -96,15 +98,18 @@ export async function revisarPasta(s: Sessao): Promise<Revisao> {
   if (pulados.size) limites.push(`Pastas puladas: ${[...pulados].slice(0, 6).join(', ')}.`);
   limites.push('Scripts não são analisados por dentro. Menus e telas abertos por script pedem revisão manual.');
   s.achados = revisarArquivos(lidos, new Set(todos));
+  // Lê o índice do Git como arquivo. Rodar o git aqui poderia executar comandos configurados na pasta.
+  const g = await mudancasGit(s.raiz);
+  limites.push(...g.avisos.filter(Boolean));
   return {
     paginas: lidos.filter((a) => /\.html?$/i.test(a.caminho)).map((a) => a.caminho),
     achados: s.achados,
     limites,
-    // Só vê se a pasta existe. Rodar o git aqui poderia executar comandos configurados nela.
     git: await stat(path.join(s.raiz, '.git')).then(
       () => true,
       () => false,
     ),
+    gitMudados: [...g.mudados, ...g.apagados.map((a) => `${a} (apagado)`)],
   };
 }
 

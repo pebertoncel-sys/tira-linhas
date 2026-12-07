@@ -38,7 +38,7 @@
 | Preact + Vite                   | Interface pequena (cerca de 47 KB comprimidos)                            | Menos componentes prontos que React |
 | HTML e CSS puros na entrega     | Qualquer pessoa abre e edita                                              | Não gera React                      |
 | Prévia em outra porta           | O navegador trata como outra origem                                       | Duas portas                         |
-| Não rodar Git na pasta revisada | Um filtro no `.git/config` executaria comandos. Achado pela revisão de QA | Não lista os arquivos com mudanças  |
+| Não rodar Git na pasta revisada | Um filtro no `.git/config` executaria comandos. Achado pela revisão de QA | A lista de mudanças vem de `server/git.ts`, que lê `.git/index` como arquivo e compara tamanho, data e SHA-1. Com filtro na pasta, pode marcar arquivo sem mudança |
 | Fontes dentro do pacote         | Sem pedido a serviço externo                                              | Instalação maior                    |
 | `playwright-core` só para teste | Usa o navegador instalado                                                 | Precisa de Chrome ou Edge           |
 

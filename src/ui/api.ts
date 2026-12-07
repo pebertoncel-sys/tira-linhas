@@ -39,6 +39,8 @@ export interface ResultadoRevisao {
   achados: Achado[];
   limites: string[];
   git: boolean;
+  /** Arquivos com mudança ainda fora do Git, lidos do índice sem rodar o git. */
+  gitMudados?: string[];
 }
 export interface AberturaRevisao extends ResultadoRevisao {
   sessao: string | null;

@@ -10,7 +10,7 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run format`                                     | Passou                                               |
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
 | `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 91 de 91 (2026-12-07)                                |
+| `npm test`                                           | 97 de 97 (2026-12-07)                                |
 | `npm run build`                                      | Passou                                               |
 | `npm run test:e2e`                                   | 28 de 28 no Chrome 158 e no Edge 158                 |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
@@ -67,6 +67,15 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Testes: seis de unidade e um de servidor (pasta com JSX, Vue, SCSS e Svelte; o SCSS não é alterado; Svelte aparece no limite).
 - Resultado: typecheck sem erro; 91 de 91; 28 de 28 no Chrome 158. Edge não foi repetido nesta mudança. `format` e `lint` continuam bloqueados pelo Windows; formatado à mão.
 - Não testado em projeto real de React ou Vue. JSX com `<` dentro de texto, como `a < b` fora de chaves, pode gerar leitura errada.
+
+## Mudança de 2026-12-07: lista de mudanças do Git sem rodar o git
+
+- `server/git.ts` lê `.git/index` (versões 2 e 3, SHA-1) e compara cada arquivo com a pasta: tamanho e data; se diferem, o SHA-1 do conteúdo, com e sem CRLF. A tela de revisão mostra a lista dentro do aviso de Git.
+- Prova de que nada roda: um teste lê `server/git.ts` e `server/pasta.ts` e confirma que não importam `child_process` nem outro módulo além de `node:crypto`, `node:fs/promises` e `node:path`. Outro monta um repositório com filtro `clean`, `smudge` e `core.fsmonitor` que gravariam `PROVA.txt`; o arquivo não aparece, e a lista avisa que o filtro pode causar erro. O teste do servidor com Git hostil também confere a lista.
+- Comparação com o `git status` real (rodado só pelo teste) em repositório com arquivo mudado, mudado com o mesmo tamanho, apagado, só com a data nova e novo fora do Git: as listas batem.
+- Índice montado à mão: versões 2 e 3 lidas; versão 4, lixo e índice cortado recusados; caminho `../fora.txt` e `.env` ignorados. `.git` em arquivo (worktree) só gera aviso.
+- Resultado: typecheck sem erro; 97 de 97; 28 de 28 no Chrome 158. Na primeira rodada, o teste da lixeira no navegador estourou o tempo (30 s); passou nas duas rodadas do arquivo sozinho e na suíte inteira em seguida. Falha intermitente, causa não achada. Edge não repetido.
+- A lista na tela não tem teste no navegador.
 
 ## Revisão visual de 2026-12-05
 
