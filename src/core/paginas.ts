@@ -1,7 +1,8 @@
 import { arte } from './arte.ts';
 import { ESTILOS, SCRIPT } from './estilos.ts';
+import { imagemPronta, imagemSegura } from './imagens.ts';
 import { ACAO } from './setores.ts';
-import type { Arquivos, BriefEfetivo, Direcao, ItemSecao, Secao, Site } from './tipos.ts';
+import type { Arquivos, BriefEfetivo, Direcao, Imagem, ItemSecao, Secao, Site } from './tipos.ts';
 import { tokensCss, tokensJson } from './tokens.ts';
 
 export const esc = (s: string) =>
@@ -13,10 +14,17 @@ interface Ctx {
   site: Site;
   itens: ItemSecao[];
   unica: boolean;
+  imagens: Imagem[];
 }
 
 const desenho = (c: Ctx, k: number) => arte(c.d.motivo, c.d.paleta, c.d.semente + k * 101);
-const img = (c: Ctx, k: number, classe = 'img') => `<div class="${classe}">${desenho(c, k)}</div>`;
+/** A imagem da pessoa, se houver uma pronta para o lugar; senão, o desenho gerado. */
+function img(c: Ctx, k: number, classe = 'img', lugar = ''): string {
+  const i = lugar ? c.imagens.find((x) => x.lugar === lugar && imagemPronta(x) && imagemSegura(x)) : undefined;
+  if (!i) return `<div class="${classe}">${desenho(c, k)}</div>`;
+  const alt = i.decorativa ? '' : esc(i.alt.trim());
+  return `<div class="${classe} propria"><img src="imagens/${esc(i.arquivo)}" alt="${alt}" loading="lazy" decoding="async"></div>`;
+}
 /** Na página única, só há destino se a seção estiver visível. */
 const visivel = (c: Ctx, tipo: Secao['tipo']) => c.site.secoes.some((s) => s.tipo === tipo && !s.oculta);
 const semOfertas = (c: Ctx) =>
@@ -82,7 +90,7 @@ function hero(s: Secao, c: Ctx): string {
   const miolo = (x: string) => `<div class="miolo">${x}</div>`;
   switch (s.variante) {
     case 'cartaz':
-      return `${miolo(`${h1}${apoio}${chamada}`)}${img(c, 1, 'quadro')}`;
+      return `${miolo(`${h1}${apoio}${chamada}`)}${img(c, 1, 'quadro', 'abertura')}`;
     case 'indice':
       return miolo(
         `${h1}${apoio}<ul class="lista"${c.unica ? ' id="ofertas"' : ''}>${c.itens.map((i, k) => linhaItem(c, i, k)).join('')}</ul><div class="chamada">${botao(c)}</div>`,
@@ -91,8 +99,8 @@ function hero(s: Secao, c: Ctx): string {
       const [a, b, d] = c.itens;
       const bloco = (i: ItemSecao | undefined, k: number) =>
         i
-          ? `<a class="azulejo" href="${linkOferta(c, k)}">${img(c, k + 1)}<span class="leg">${esc(i.titulo)}</span></a>`
-          : `<div class="azulejo">${img(c, k + 1)}</div>`;
+          ? `<a class="azulejo" href="${linkOferta(c, k)}">${img(c, k + 1, 'img', `oferta-${k + 1}`)}<span class="leg">${esc(i.titulo)}</span></a>`
+          : `<div class="azulejo">${img(c, k + 1, 'img', 'abertura')}</div>`;
       return miolo(
         `<div class="grade"><div class="azulejo texto">${h1}${apoio}<div class="chamada">${botao(c)}</div></div>${bloco(a, 0)}${bloco(b, 1)}${bloco(d, 2)}</div>`,
       );
@@ -102,12 +110,12 @@ function hero(s: Secao, c: Ctx): string {
         `<div>${h1}${apoio}</div><div class="painel"><h2>${esc(ACAO[c.b.objetivo].titulo)}</h2><p class="suave">${esc(ACAO[c.b.objetivo].texto)}</p>${formulario(c, 'topo', true)}</div>`,
       );
     case 'faixa':
-      return `<div class="par"><div class="lado">${h1}${apoio}${chamada}</div>${img(c, 1)}</div>`;
+      return `<div class="par"><div class="lado">${h1}${apoio}${chamada}</div>${img(c, 1, 'img', 'abertura')}</div>`;
     case 'mapa':
       return miolo(`${h1}${apoio}<div class="guia">${atalhos(c)}</div><div class="chamada">${botao(c)}</div>`);
     default:
       return miolo(
-        `<div>${h1}${apoio}${chamada}</div><div class="nota"><p>${c.b.contato ? esc(c.b.contato) : 'Endereço e horário entram aqui.'}</p></div>${img(c, 1, 'tira')}`,
+        `<div>${h1}${apoio}${chamada}</div><div class="nota"><p>${c.b.contato ? esc(c.b.contato) : 'Endereço e horário entram aqui.'}</p></div>${img(c, 1, 'tira', 'abertura')}`,
       );
   }
 }
@@ -127,13 +135,14 @@ function listaOfertas(s: Secao, c: Ctx, nivel: 2 | 3, atributo = ''): string {
       corpo = lista(
         'mosaico',
         (i, k) =>
-          `<li><div class="azulejo">${img(c, k + 5)}<div class="leg">${titulo(i, k)}<p class="suave">${esc(i.texto)}</p>${preco(i)}</div></div></li>`,
+          `<li><div class="azulejo">${img(c, k + 5, 'img', `oferta-${k + 1}`)}<div class="leg">${titulo(i, k)}<p class="suave">${esc(i.texto)}</p>${preco(i)}</div></div></li>`,
       );
       break;
     case 'ziguezague':
       corpo = lista(
         'zig',
-        (i, k) => `<li>${img(c, k + 5)}<div>${titulo(i, k)}<p>${esc(i.texto)}</p>${preco(i)}</div></li>`,
+        (i, k) =>
+          `<li>${img(c, k + 5, 'img', `oferta-${k + 1}`)}<div>${titulo(i, k)}<p>${esc(i.texto)}</p>${preco(i)}</div></li>`,
       );
       break;
     case 'colunas':
@@ -159,7 +168,8 @@ function processo(s: Secao): string {
 
 function sobre(s: Secao, c: Ctx): string {
   const h = `${etiqueta(s)}<h2 id="t-${s.id}">${esc(s.titulo)}</h2>`;
-  if (s.variante === 'dividido') return `<div class="miolo">${img(c, 11)}<div>${h}<p>${esc(s.texto)}</p></div></div>`;
+  if (s.variante === 'dividido')
+    return `<div class="miolo">${img(c, 11, 'img', 'sobre')}<div>${h}<p>${esc(s.texto)}</p></div></div>`;
   return `<div class="miolo"><div>${h}</div><p>${esc(s.texto)}</p></div>`;
 }
 
@@ -253,12 +263,12 @@ ${corpo}
 }
 
 /** Gera todos os arquivos do site. É a mesma saída usada na prévia e na exportação. */
-export function gerarArquivos(b: BriefEfetivo, d: Direcao, site: Site): Arquivos {
+export function gerarArquivos(b: BriefEfetivo, d: Direcao, site: Site, imagens: Imagem[] = []): Arquivos {
   const sOfertas = site.secoes.find((s) => s.tipo === 'ofertas');
   const sSobre = site.secoes.find((s) => s.tipo === 'sobre');
   const sProc = site.secoes.find((s) => s.tipo === 'processo');
   const itens = sOfertas?.itens.length ? sOfertas.itens : [{ titulo: b.oferta, texto: '' }];
-  const c: Ctx = { b, d, site, itens, unica: b.restricoes.paginaUnica };
+  const c: Ctx = { b, d, site, itens, unica: b.restricoes.paginaUnica, imagens };
   // A abertura em lista já mostra as ofertas; repetir a seção seria redundante.
   const heroLista = site.secoes.some((s) => s.tipo === 'hero' && s.variante === 'indice' && !s.oculta);
   const visiveis = site.secoes.filter((s) => !s.oculta && !(heroLista && s.tipo === 'ofertas'));
@@ -302,7 +312,7 @@ ${simulador(
       c,
       `oferta-${k + 1}.html`,
       `${i.titulo} | ${b.nome}`,
-      `<section class="secao interna i-oferta"><div class="miolo"><div class="detalhe"><div><nav class="migalha" aria-label="Caminho"><a href="ofertas.html">Ofertas</a></nav>${etiq}<h1>${esc(i.titulo)}</h1><p class="apoio">${esc(i.texto)}</p><p>${preco(i)}</p>${pedido ? '' : `<div class="chamada">${botao(c)}</div>`}</div>${pedido}${img(c, k + 5)}</div>
+      `<section class="secao interna i-oferta"><div class="miolo"><div class="detalhe"><div><nav class="migalha" aria-label="Caminho"><a href="ofertas.html">Ofertas</a></nav>${etiq}<h1>${esc(i.titulo)}</h1><p class="apoio">${esc(i.texto)}</p><p>${preco(i)}</p>${pedido ? '' : `<div class="chamada">${botao(c)}</div>`}</div>${pedido}${img(c, k + 5, 'img', `oferta-${k + 1}`)}</div>
 ${prox && itens.length > 1 ? `<p class="migalha"><a href="oferta-${((k + 1) % itens.length) + 1}.html">Próxima: ${esc(prox.titulo)}</a></p>` : ''}</div></section>`,
     );
   });
@@ -310,7 +320,7 @@ ${prox && itens.length > 1 ? `<p class="migalha"><a href="oferta-${((k + 1) % it
     c,
     'sobre.html',
     `Sobre | ${b.nome}`,
-    `<section class="secao interna i-sobre"><div class="miolo"><div class="detalhe"><div>${sSobre ? etiqueta(sSobre) : ''}<h1>${esc(sSobre?.titulo ?? `Sobre ${b.nome}`)}</h1><p class="apoio">${esc(sSobre?.texto ?? '')}</p></div>${img(c, 11)}</div></div></section>${sProc ? secao(sProc, c) : ''}`,
+    `<section class="secao interna i-sobre"><div class="miolo"><div class="detalhe"><div>${sSobre ? etiqueta(sSobre) : ''}<h1>${esc(sSobre?.titulo ?? `Sobre ${b.nome}`)}</h1><p class="apoio">${esc(sSobre?.texto ?? '')}</p></div>${img(c, 11, 'img', 'sobre')}</div></div></section>${sProc ? secao(sProc, c) : ''}`,
   );
   arquivos['contato.html'] = casca(
     c,

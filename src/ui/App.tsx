@@ -14,7 +14,7 @@ import { Revisao } from './telas/Revisao.tsx';
 
 type Tela = 'briefing' | 'direcoes' | 'prototipo' | 'revisao' | 'entrega';
 const TELAS: [Tela, string][] = [
-  ['briefing', 'Briefing'],
+  ['briefing', 'Pedido'],
   ['direcoes', 'Direções'],
   ['prototipo', 'Protótipo'],
   ['revisao', 'Revisão'],

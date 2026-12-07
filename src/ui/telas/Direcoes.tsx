@@ -92,7 +92,7 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
   const atualizar = () => {
     e.mudar((x) => ({ ...x, direcoes: proporDirecoes(analisarBrief(x.brief).efetivo, x.semente) }));
     setComparar([]);
-    anunciar('Direções atualizadas com o briefing novo.');
+    anunciar('Direções atualizadas com o pedido novo.');
   };
 
   const outras = () => {
@@ -129,7 +129,7 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
             Propor direções
           </button>
           <button type="button" onClick={() => ir('briefing')}>
-            Voltar ao briefing
+            Voltar ao pedido
           </button>
         </div>
       </div>
@@ -141,12 +141,12 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
         <div>
           <h1>Direções visuais</h1>
           <p class="guia">
-            São caminhos diferentes para o mesmo briefing. A recomendada é a que mais combina com o que você escreveu. A
+            São caminhos diferentes para o mesmo pedido. A recomendada é a que mais combina com o que você escreveu. A
             escolha é sua.
           </p>
           {velhas && (
             <Aviso tipo="atencao">
-              O briefing mudou desde que estas direções foram propostas. As guardadas e o protótipo não mudam ao
+              O pedido mudou desde que estas direções foram propostas. As guardadas e o protótipo não mudam ao
               atualizar.
               <div class="acoes">
                 <button type="button" onClick={atualizar}>
@@ -220,7 +220,7 @@ export function Direcoes({ e, ir }: { e: Estado; ir: (t: 'prototipo' | 'briefing
                       </li>
                     ))}
                   </ul>
-                  <p class="ajuda">Combinação com o briefing: {d.pontos} pontos.</p>
+                  <p class="ajuda">Combinação com o pedido: {d.pontos} pontos.</p>
                 </details>
                 <div class="acoes">
                   <button

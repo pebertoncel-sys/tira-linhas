@@ -1,10 +1,12 @@
 import { analisarBrief, briefVazio, OBJETIVOS } from './brief.ts';
 import { PARTIDOS } from './direcoes.ts';
 import { PARES } from './fontes.ts';
+import { imagemOk, MAX_IMAGENS } from './imagens.ts';
+import { acharNomeAntigo, type Ocorrencia, trocarNomeAntigo } from './marca.ts';
 import { gerarPaleta, NOMES_COR } from './paleta.ts';
 import { SETORES } from './setores.ts';
 import { atualizarConteudo, montarSite, VARIANTES } from './site.ts';
-import type { Brief, Direcao, Projeto, Versao } from './tipos.ts';
+import type { Brief, Direcao, Imagem, Projeto, Versao } from './tipos.ts';
 
 export function novoProjeto(id: string, agora: string): Projeto {
   return {
@@ -31,8 +33,30 @@ export function mudarBrief(p: Projeto, brief: Brief): Projeto {
   const antigo = analisarBrief(p.brief).efetivo;
   const novo = analisarBrief(brief).efetivo;
   const site = p.site ? atualizarConteudo(p.site, novo, antigo, temOferta(brief)) : null;
-  return { ...p, brief, nome: brief.nome.trim() || 'Projeto sem nome', site };
+  const r: Projeto = { ...p, brief, nome: brief.nome.trim() || 'Projeto sem nome', site };
+  // Projetos antigos não guardam o nome; vale o que estava antes desta mudança.
+  if (site && r.marcaNoTexto === undefined) r.marcaNoTexto = antigo.nome;
+  return r;
 }
+
+const nomeAtual = (p: Projeto) => analisarBrief(p.brief).efetivo.nome;
+
+/** Onde o nome antigo da marca ainda aparece no protótipo. Vazio se o nome não mudou. */
+export function nomeAntigoNoTexto(p: Projeto): Ocorrencia[] {
+  if (!p.site || p.marcaNoTexto === undefined) return [];
+  return acharNomeAntigo(p.site, p.marcaNoTexto, nomeAtual(p));
+}
+
+/** Troca uma ocorrência (pela chave) ou todas. Sem nenhuma restante, o nome novo passa a valer. */
+export function trocarMarcaNoTexto(p: Projeto, chave?: string): Projeto {
+  if (!p.site || p.marcaNoTexto === undefined) return p;
+  const site = trocarNomeAntigo(p.site, p.marcaNoTexto, nomeAtual(p), chave);
+  const r = { ...p, site };
+  return nomeAntigoNoTexto(r).length ? r : manterMarcaNoTexto(r);
+}
+
+/** A pessoa decidiu manter o texto como está. */
+export const manterMarcaNoTexto = (p: Projeto): Projeto => ({ ...p, marcaNoTexto: nomeAtual(p) });
 
 export const MAX_VERSOES = 30;
 
@@ -56,7 +80,7 @@ export function escolherDirecao(p: Projeto, d: Direcao, id: string, agora: strin
   const mudou = p.escolhida && JSON.stringify(p.escolhida) !== JSON.stringify(d);
   const base = mudou ? criarVersao(p, `Antes de “${d.nome}”`, id, agora, true) : p;
   const site = montarSite(analisarBrief(p.brief).efetivo, d, p.site, temOferta(p.brief));
-  return { ...base, escolhida: d, site };
+  return { ...base, escolhida: d, site, marcaNoTexto: p.marcaNoTexto ?? nomeAtual(p) };
 }
 
 /** Restaura e guarda o estado atual como versão, para nada se perder. */
@@ -78,16 +102,16 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
   if (x.esquema !== 1) return falha('Este arquivo é de outra versão do Tira-linhas.');
   if (typeof x.id !== 'string' || !/^[a-z0-9-]{4,64}$/.test(x.id))
     return falha('O identificador do projeto é inválido.');
-  if (!obj(x.brief)) return falha('O briefing está ausente.');
+  if (!obj(x.brief)) return falha('O pedido está ausente.');
   for (const k of ['direcoes', 'salvas', 'versoes'] as const)
     if (!Array.isArray(x[k])) return falha(`A lista “${k}” está ausente.`);
   const vazio = briefVazio();
   const bruto = x.brief as Record<string, unknown>;
   for (const k of Object.keys(vazio) as (keyof Brief)[])
-    if (k in bruto && typeof bruto[k] !== typeof vazio[k]) return falha(`O campo “${k}” do briefing é inválido.`);
+    if (k in bruto && typeof bruto[k] !== typeof vazio[k]) return falha(`O campo “${k}” do pedido é inválido.`);
   const { tom, restricoes, referencias, setor, objetivo } = { ...vazio, ...bruto };
   if (!obj(tom) || !Object.keys(vazio.tom).every((k) => Number.isFinite((tom as Record<string, unknown>)[k])))
-    return falha('O tom do briefing é inválido.');
+    return falha('O tom do pedido é inválido.');
   if (!obj(restricoes) || typeof restricoes.tecnicas !== 'string') return falha('As restrições são inválidas.');
   if (
     !Array.isArray(referencias) ||
@@ -144,6 +168,8 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
   if (x.site && !siteOk(x.site)) return falha('O protótipo do arquivo é inválido.');
   if (!(x.versoes as unknown[]).every((v) => obj(v) && direcaoOk(v.direcao) && siteOk(v.site)))
     return falha('Uma versão do arquivo é inválida.');
+  const imagensOk = Array.isArray(x.imagens) && x.imagens.length <= MAX_IMAGENS && x.imagens.every(imagemOk);
+  if (x.imagens !== undefined && !imagensOk) return falha('A lista de imagens do arquivo é inválida.');
   const brief = { ...vazio, ...bruto } as Brief;
   return {
     ok: true,
@@ -160,6 +186,8 @@ export function conferirProjeto(x: unknown): { ok: true; projeto: Projeto } | { 
       site: (x.site as Projeto['site']) ?? null,
       versoes: x.versoes as Versao[],
       semente: Number(x.semente) || 0,
+      ...(typeof x.marcaNoTexto === 'string' ? { marcaNoTexto: x.marcaNoTexto } : {}),
+      ...(Array.isArray(x.imagens) ? { imagens: x.imagens as Imagem[] } : {}),
     },
   };
 }

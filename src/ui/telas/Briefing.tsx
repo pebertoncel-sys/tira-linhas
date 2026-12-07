@@ -199,8 +199,8 @@ export function Briefing({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void }) 
         </div>
       </div>
 
-      <aside class="margem" aria-label="Leitura do briefing">
-        <h2>Leitura do briefing</h2>
+      <aside class="margem" aria-label="Leitura do pedido">
+        <h2>Leitura do pedido</h2>
         <p>{a.completo}% dos pontos principais preenchidos</p>
         {a.alertas.map((x) => (
           <Aviso key={x.texto} tipo="atencao">

@@ -15,6 +15,7 @@ h2 + p { margin-top: var(--esp-3); }
 h3 + p { margin-top: var(--esp-2); }
 a { color: var(--cor-acao); text-underline-offset: .2em; }
 svg.arte { display: block; width: 100%; height: 100%; }
+.propria img { display: block; width: 100%; height: 100%; object-fit: cover; }
 :focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
 main:focus { outline: none; }
 .pular { position: absolute; left: -999px; top: 0; z-index: 9; background: var(--cor-texto); color: var(--cor-fundo); padding: var(--esp-3) var(--esp-4); }
@@ -188,6 +189,9 @@ textarea { min-height: 120px; resize: vertical; }
   /* Coluna: faixa de leitura estreita, título contido, imagem em tira. */
   .p-coluna .interna .miolo { width: min(600px, 100% - 2 * clamp(42px, 13vw, 96px)); }
   .p-coluna .interna h1 { font-size: var(--tam-3); }
+  /* A seção que segue a parte interna (como "Como funciona" no Sobre) fica na mesma faixa. */
+  .p-coluna .interna ~ .secao > .miolo { width: min(600px, 100% - 2 * clamp(42px, 13vw, 96px)); }
+  .p-coluna .interna ~ .secao h2 { font-size: var(--tam-3); }
   .p-coluna .detalhe .img { aspect-ratio: 3 / 1; }
   /* Cartaz: imagem de ponta a ponta antes do título grande; formulário em faixa. */
   .p-cartaz .interna h1 { font-size: clamp(var(--tam-3), 1rem + 7vw, calc(var(--tam-5) * 1.4)); }
@@ -195,6 +199,8 @@ textarea { min-height: 120px; resize: vertical; }
   .p-cartaz :is(.i-contato form, .i-lista .zig) { margin-inline: calc(50% - 50vw); padding-inline: clamp(18px, 4vw, 56px); }
   .p-cartaz .i-contato form { background: var(--cor-superficie); padding-block: var(--esp-5); }
   .p-cartaz :is(.contato > :first-child, .i-lista .cab) { margin-inline: calc(50% - 50vw); padding: clamp(96px, 50vw, 240px) clamp(18px, 4vw, 56px) var(--esp-5); background: var(--cor-campo); color: var(--cor-sobre-campo); }
+  /* A banda escura encosta no topo: sem a faixa clara do espaço da seção. */
+  .p-cartaz :is(.i-lista, .i-contato) { padding-top: 0; }
   .p-cartaz :is(.contato > :first-child, .i-lista .cab) :is(.suave, .etiqueta, .exemplo) { color: inherit; border-color: currentColor; }
   /* Índice: miniatura, título menor e itens lado a lado, como um catálogo. */
   .p-indice .interna h1 { font-size: var(--tam-3); }
@@ -218,6 +224,10 @@ textarea { min-height: 120px; resize: vertical; }
   .p-mapa .detalhe .img { margin-left: clamp(27px, calc(7vw + 3px), 43px); }
   /* A rota segue: lista e formulário descem um degrau a mais, presos ao mesmo fio. */
   .p-mapa .i-lista [data-lista], .p-mapa .contato > :last-child { grid-template-columns: 1fr; border-left: 3px solid var(--cor-destaque); padding-left: clamp(52px, 15vw, 72px); }
+}
+/* Abaixo de 360px, duas colunas de campo partem o rótulo ("e-" / "mail"). */
+@media (max-width: 359px) {
+  .p-indice .i-contato form { grid-template-columns: 1fr; }
 }
 @media (min-width: 720px) and (max-width: 939px) {
   .p-mapa .contato > :last-child { border-left: 0; padding-left: 0; }
@@ -247,7 +257,7 @@ textarea { min-height: 120px; resize: vertical; }
   .sobre--margem .miolo { grid-template-columns: 1fr 2fr; }
   .sobre--dividido .miolo { grid-template-columns: 1fr 1fr; }
   .duas { grid-template-columns: 1fr 1fr; }
-  .p-faixa .secao:not(.hero, .interna) > .miolo, .p-faixa .i-lista > .miolo { display: grid; grid-template-columns: 4fr 8fr; gap: var(--esp-5); }
+  .p-faixa .secao:not(.hero, .interna) > .miolo { display: grid; grid-template-columns: 4fr 8fr; gap: var(--esp-5); }
   .p-faixa .secao:nth-of-type(even):not(.acao--faixa) { background: var(--cor-superficie); }
   .p-faixa .secao .cartao { background: var(--cor-fundo); }
   .p-faixa .sobre--dividido .miolo { grid-template-columns: 5fr 7fr; }
@@ -300,6 +310,8 @@ textarea { min-height: 120px; resize: vertical; }
   .p-balcao .detalhe { grid-template-columns: 1.25fr 1fr; }
   .p-balcao .contato { grid-template-columns: 1fr 1fr; }
   .p-balcao .i-sobre .detalhe { grid-template-columns: 8fr 4fr; align-items: end; }
+  /* Só aqui: até 939px a banda do título vai de ponta a ponta e não cabe numa coluna. */
+  .p-faixa .i-lista > .miolo { display: grid; grid-template-columns: 4fr 8fr; gap: var(--esp-5); }
   .p-faixa .detalhe { grid-template-columns: 4fr 8fr; }
   .p-faixa .detalhe > .img { grid-column: 1; grid-row: 1; aspect-ratio: 3 / 4; }
   .p-faixa .detalhe > :first-child { grid-column: 2; grid-row: 1; }

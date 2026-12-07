@@ -133,6 +133,50 @@ function conteudo(tipo: TipoSecao, b: BriefEfetivo, ofertaInformada: boolean): O
 }
 
 /**
+ * Variação dentro da composição: as seções de baixo trocam de formato conforme a semente da direção.
+ * A abertura e as ofertas ficam fixas: são o que distingue uma composição da outra, e as páginas
+ * internas repetem as ofertas. As opções são só as que combinam com o caráter de cada composição.
+ */
+export const ALTERNATIVAS: Record<Partido, Partial<Record<TipoSecao, string[]>>> = {
+  coluna: { processo: ['numeros', 'colunas'], sobre: ['margem', 'frase'], acao: ['linha', 'caixa'] },
+  cartaz: { processo: ['trilha', 'numeros'], sobre: ['frase', 'margem'], perguntas: ['duas', 'abre'] },
+  indice: {
+    processo: ['colunas', 'numeros'],
+    sobre: ['margem', 'frase'],
+    perguntas: ['duas', 'abre'],
+    acao: ['linha', 'caixa'],
+  },
+  vitrine: {
+    processo: ['colunas', 'trilha'],
+    sobre: ['dividido', 'frase'],
+    perguntas: ['abre', 'duas'],
+    acao: ['faixa', 'caixa'],
+  },
+  balcao: {
+    processo: ['trilha', 'numeros'],
+    sobre: ['dividido', 'margem'],
+    perguntas: ['abre', 'duas'],
+    acao: ['linha', 'caixa'],
+  },
+  faixa: { processo: ['numeros', 'trilha'], sobre: ['dividido', 'frase'], perguntas: ['abre', 'duas'] },
+  mapa: {
+    processo: ['colunas', 'trilha'],
+    sobre: ['margem', 'dividido'],
+    perguntas: ['abre', 'duas'],
+    acao: ['caixa', 'linha'],
+  },
+};
+/** Cada tipo de seção usa um "dígito" diferente da semente, para as escolhas não andarem juntas. */
+const DIGITO: Partial<Record<TipoSecao, number>> = { processo: 1, sobre: 2, perguntas: 4, acao: 8 };
+
+export function varianteDa(d: Direcao, tipo: TipoSecao): string {
+  const r = RECEITAS[d.partido];
+  const alt = ALTERNATIVAS[d.partido][tipo];
+  if (!alt?.length) return r[tipo];
+  return alt[Math.floor(Math.abs(d.semente) / (DIGITO[tipo] ?? 1)) % alt.length] ?? r[tipo];
+}
+
+/**
  * Monta as seções. Seções travadas ficam como estão. Textos já editados
  * (exemplo = false e diferentes do padrão) também são mantidos.
  */
@@ -142,7 +186,8 @@ export function montarSite(b: BriefEfetivo, d: Direcao, anterior: Site | null, o
     const velha = anterior?.secoes.find((s) => s.tipo === tipo);
     if (velha?.travada) return velha;
     const c = conteudo(tipo, b, ofertaInformada);
-    return velha ? { ...velha, variante: r[tipo] } : { ...c, variante: r[tipo] };
+    const variante = varianteDa(d, tipo);
+    return velha ? { ...velha, variante } : { ...c, variante };
   });
   // Seções que a nova composição não usa continuam, para não perder trabalho.
   const sobras = (anterior?.secoes ?? []).filter((s) => !r.ordem.includes(s.tipo));

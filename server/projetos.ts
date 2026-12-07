@@ -66,9 +66,16 @@ export async function lerProjeto(id: string): Promise<Projeto> {
 
 let fila: Promise<unknown> = Promise.resolve();
 
+/** Gravar, mover para a lixeira e restaurar passam por esta fila, um por vez. */
+export function naFila<T>(f: () => Promise<T>): Promise<T> {
+  const tarefa = fila.then(f);
+  fila = tarefa.catch(() => undefined);
+  return tarefa;
+}
+
 /** Grava um por vez. Recusa se outra janela já salvou uma versão mais nova. */
 export function gravarProjeto(id: string, bruto: unknown): Promise<Projeto> {
-  const tarefa = fila.then(async () => {
+  return naFila(async () => {
     const r = conferirProjeto(bruto);
     if (!r.ok) throw new ErroUsuario(r.erro, 422);
     if (r.projeto.id !== id) throw new ErroUsuario('O identificador não combina com o endereço.');
@@ -85,6 +92,12 @@ export function gravarProjeto(id: string, bruto: unknown): Promise<Projeto> {
       }
     if (atual && atual.revisao !== r.projeto.revisao)
       throw new ErroUsuario('Outra janela salvou este projeto. Recarregue para não perder aquele trabalho.', 409);
+    // Já foi gravado antes e o arquivo sumiu: foi para a lixeira em outra janela. Não recria por cima.
+    if (!atual && r.projeto.revisao > 0)
+      throw new ErroUsuario(
+        'Este projeto foi para a lixeira em outra janela. Use “Salvar como cópia” para guardar o que está aqui.',
+        409,
+      );
     const novo: Projeto = {
       ...r.projeto,
       revisao: (atual?.revisao ?? 0) + 1,
@@ -93,30 +106,88 @@ export function gravarProjeto(id: string, bruto: unknown): Promise<Projeto> {
     await gravarInteiro(arquivo(id), JSON.stringify(novo));
     return novo;
   });
-  fila = tarefa.catch(() => undefined);
-  return tarefa;
+}
+
+const LIXEIRA = path.join(DADOS, 'lixeira');
+
+/** Nome do arquivo na lixeira, sem ".json": identificador do projeto e o momento da exclusão. */
+function itemDaLixeira(item: string): { id: string; quando: number; caminho: string } {
+  const m = /^([a-z0-9-]{4,64})-(\d{13})$/.exec(item);
+  if (!m) throw new ErroUsuario('Item da lixeira inválido.');
+  return { id: m[1]!, quando: Number(m[2]), caminho: path.join(LIXEIRA, `${item}.json`) };
 }
 
 /** Não apaga: move para a lixeira local. */
-export async function moverParaLixeira(id: string): Promise<void> {
-  const lixeira = path.join(DADOS, 'lixeira');
-  await mkdir(lixeira, { recursive: true });
-  await rename(arquivo(id), path.join(lixeira, `${id}-${Date.now()}.json`)).catch((e: NodeJS.ErrnoException) => {
-    if (e.code === 'ENOENT') throw new ErroUsuario('Projeto não encontrado.', 404);
+export function moverParaLixeira(id: string): Promise<void> {
+  return naFila(async () => {
+    await mkdir(LIXEIRA, { recursive: true });
+    await rename(arquivo(id), path.join(LIXEIRA, `${id}-${Date.now()}.json`)).catch((e: NodeJS.ErrnoException) => {
+      if (e.code === 'ENOENT') throw new ErroUsuario('Projeto não encontrado.', 404);
+      throw e;
+    });
+  });
+}
+
+export interface NaLixeira {
+  item: string;
+  id: string;
+  nome: string;
+  excluidoEm: string;
+}
+
+/** Projetos na lixeira, do mais recente para o mais antigo. */
+export async function listarLixeira(): Promise<NaLixeira[]> {
+  const nomes = await readdir(LIXEIRA).catch(() => [] as string[]);
+  const out: NaLixeira[] = [];
+  for (const n of nomes.filter((x) => x.endsWith('.json'))) {
+    const item = n.slice(0, -5);
+    let dados: { id: string; quando: number };
+    try {
+      dados = itemDaLixeira(item);
+    } catch {
+      continue;
+    }
+    const nome = await readFile(path.join(LIXEIRA, n), 'utf8')
+      .then((t) => (JSON.parse(t) as Projeto).nome)
+      .catch(() => null);
+    out.push({
+      item,
+      id: dados.id,
+      nome: typeof nome === 'string' ? nome : 'Arquivo danificado',
+      excluidoEm: new Date(dados.quando).toISOString(),
+    });
+  }
+  return out.sort((a, b) => b.excluidoEm.localeCompare(a.excluidoEm) || b.item.localeCompare(a.item));
+}
+
+/** Devolve um item da lixeira, byte a byte. Nunca passa por cima de um projeto que já existe. */
+export function restaurarDaLixeira(item: string): Promise<void> {
+  const { id, caminho } = itemDaLixeira(item);
+  const destino = arquivo(id);
+  // Na fila: um salvamento não cria o projeto entre a conferência e a troca.
+  return naFila(async () => {
+    if (!(await stat(caminho).catch(() => null))) throw new ErroUsuario('Este item não está mais na lixeira.', 404);
+    if (await stat(destino).catch(() => null))
+      throw new ErroUsuario('Já existe um projeto com este identificador. Mova-o para a lixeira antes.', 409);
+    await mkdir(PASTA, { recursive: true });
+    await rename(caminho, destino);
+  });
+}
+
+/** Apaga de vez. Exige a confirmação explícita vinda da tela. */
+export async function apagarDaLixeira(item: string, confirmo: unknown): Promise<void> {
+  if (confirmo !== true) throw new ErroUsuario('Apagar de vez precisa de confirmação.');
+  const { caminho } = itemDaLixeira(item);
+  await rm(caminho).catch((e: NodeJS.ErrnoException) => {
+    if (e.code === 'ENOENT') throw new ErroUsuario('Este item não está mais na lixeira.', 404);
     throw e;
   });
 }
 
-/** Traz de volta a cópia mais nova. Nunca passa por cima de um projeto que já existe. */
+/** Traz de volta a cópia mais nova (o Desfazer logo após mover). */
 export async function tirarDaLixeira(id: string): Promise<void> {
-  const destino = arquivo(id);
-  const lixeira = path.join(DADOS, 'lixeira');
-  const nomes = await readdir(lixeira).catch(() => [] as string[]);
-  const ultimo = nomes
-    .filter((n) => n.startsWith(`${id}-`) && /^\d+\.json$/.test(n.slice(id.length + 1)))
-    .sort()
-    .at(-1);
+  arquivo(id);
+  const ultimo = (await listarLixeira()).find((x) => x.id === id);
   if (!ultimo) throw new ErroUsuario('Este projeto não está na lixeira.', 404);
-  if (await stat(destino).catch(() => null)) throw new ErroUsuario('Já existe um projeto com este identificador.', 409);
-  await rename(path.join(lixeira, ultimo), destino);
+  await restaurarDaLixeira(ultimo.item);
 }

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { after, before, test } from 'node:test';
+import { pathToFileURL } from 'node:url';
 import type { Browser, Page } from 'playwright-core';
 import { analisarBrief, briefVazio } from '../../src/core/brief.ts';
 import { PARTIDOS, proporDirecoes } from '../../src/core/direcoes.ts';
@@ -88,7 +89,7 @@ for (const pagina of PAGINAS)
       await p.setViewportSize({ width: tela, height: 800 });
       const medidas = new Map<Partido, Medida>();
       for (const partido of partidos) {
-        await p.goto(`file:///${path.join(tmp, `d-${pagina}-${partido}`, pagina).replaceAll(path.sep, '/')}`);
+        await p.goto(pathToFileURL(path.join(tmp, `d-${pagina}-${partido}`, pagina)).href);
         const m = await medir(p);
         medidas.set(partido, m);
         const largura = m['titulo largura'] ?? 0;
@@ -123,7 +124,7 @@ test('títulos internos: nenhuma palavra é partida, em toda composição e letr
       for (const [n, t] of Object.entries(gerarArquivos(e, d, montarSite(e, d, null))))
         await writeFile(path.join(pasta, n), t);
       for (const pagina of PAGINAS.slice(1)) {
-        await p.goto(`file:///${path.join(pasta, pagina).replaceAll(path.sep, '/')}`);
+        await p.goto(pathToFileURL(path.join(pasta, pagina)).href);
         await p.evaluate(() => document.fonts.ready);
         for (const largura of [320, 375, 768, 1280]) {
           await p.setViewportSize({ width: largura, height: 800 });
@@ -157,10 +158,10 @@ test('páginas internas: axe sem violação e controles dentro da tela, em toda 
     await mkdir(pasta, { recursive: true });
     for (const [n, t] of Object.entries(gerarArquivos(e, d, montarSite(e, d, null, false))))
       await writeFile(path.join(pasta, n), t);
-    for (const tela of [320, 1280]) {
+    for (const tela of [320, 768, 1280]) {
       await p.setViewportSize({ width: tela, height: 800 });
       for (const pagina of PAGINAS.slice(1)) {
-        await p.goto(`file:///${path.join(pasta, pagina).replaceAll(path.sep, '/')}`);
+        await p.goto(pathToFileURL(path.join(pasta, pagina)).href);
         await p.evaluate(AXE);
         const v: string[] = await p.evaluate(async () => {
           const r = await (window as any).axe.run(document, {
@@ -171,7 +172,7 @@ test('páginas internas: axe sem violação e controles dentro da tela, em toda 
         achados.push(...v.map((x) => `${partido} ${pagina} ${tela}px ${x}`));
         // Todo controle do conteúdo cabe na largura da tela.
         const fora: string[] = await p.evaluate(() =>
-          [...document.querySelectorAll('main :is(a, button, input, textarea, select)')]
+          [...document.querySelectorAll('main :is(h1, a, button, input, textarea, select)')]
             .filter((x) => {
               const r = x.getBoundingClientRect();
               return r.width > 0 && (r.left < 0 || r.right > innerWidth);
@@ -179,13 +180,66 @@ test('páginas internas: axe sem violação e controles dentro da tela, em toda 
             .map((x) => x.outerHTML.slice(0, 60)),
         );
         achados.push(...fora.map((x) => `${partido} ${pagina} ${tela}px fora da tela: ${x}`));
-        if (tela === 320) {
-          await p.setViewportSize({ width: 375, height: 800 });
-          await foto(p, `interna-${partido}-${pagina.replace('.html', '')}-375`, true);
-          await p.setViewportSize({ width: 320, height: 800 });
+        // Na Coluna, abaixo de 940px, todas as seções da página interna começam na mesma margem.
+        if (partido === 'coluna' && tela < 940) {
+          const margens: number[] = await p.evaluate(() =>
+            [...document.querySelectorAll('main > .secao > .miolo')].map((m) =>
+              Math.round(m.getBoundingClientRect().left),
+            ),
+          );
+          if (new Set(margens).size > 1)
+            achados.push(`coluna ${pagina} ${tela}px margens diferentes: ${margens.join(', ')}`);
         }
+        // Capturas para a revisão visual, nas quatro larguras do teste de distinção.
+        for (const l of tela === 320 ? [320, 375] : [tela]) {
+          await p.setViewportSize({ width: l, height: 800 });
+          await foto(p, `interna-${partido}-${pagina.replace('.html', '')}-${l}`, true);
+        }
+        await p.setViewportSize({ width: tela, height: 800 });
       }
     }
+  }
+  await p.close();
+  assert.deepEqual(achados, []);
+});
+
+test('variação: cada combinação das seções de baixo passa no axe e cabe na tela, em toda composição', {
+  timeout: 300_000,
+}, async () => {
+  const AXE = readFileSync('node_modules/axe-core/axe.min.js', 'utf8');
+  const e = analisarBrief({ ...briefVazio(), nome: 'Ateliê Conceição', setor: 'loja' }).efetivo;
+  const base = proporDirecoes(e, 0)[0]!;
+  const p = await nav.newPage();
+  const achados: string[] = [];
+  for (const partido of partidos) {
+    const vistas = new Set<string>();
+    // As sementes de 0 a 15 cobrem todas as combinações de até quatro seções com duas opções.
+    for (let semente = 0; semente < 16; semente++) {
+      const d = { ...base, partido, semente };
+      const site = montarSite(e, d, null);
+      const chave = site.secoes.map((s) => s.variante).join(',');
+      if (vistas.has(chave) && semente !== 15) continue;
+      vistas.add(chave);
+      const pasta = path.join(tmp, `d-var-${partido}-${semente}`);
+      await mkdir(pasta, { recursive: true });
+      for (const [n, t] of Object.entries(gerarArquivos(e, d, site))) await writeFile(path.join(pasta, n), t);
+      await p.goto(pathToFileURL(path.join(pasta, 'index.html')).href);
+      for (const tela of [320, 1280]) {
+        await p.setViewportSize({ width: tela, height: 800 });
+        await p.evaluate(AXE);
+        const v: string[] = await p.evaluate(async () => {
+          const r = await (window as any).axe.run(document, {
+            runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'],
+          });
+          return r.violations.map((x: any) => `${x.id}: ${x.nodes.map((n: any) => n.target.join(' ')).join(', ')}`);
+        });
+        achados.push(...v.map((x) => `${partido} ${chave} ${tela}px ${x}`));
+        const sobra = await p.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+        if (sobra > 0) achados.push(`${partido} ${chave} ${tela}px: rolagem lateral de ${sobra}px`);
+        if (semente === 15) await foto(p, `variacao-${partido}-${tela}`, true);
+      }
+    }
+    if (vistas.size < 4) achados.push(`${partido}: só ${vistas.size} combinações`);
   }
   await p.close();
   assert.deepEqual(achados, []);

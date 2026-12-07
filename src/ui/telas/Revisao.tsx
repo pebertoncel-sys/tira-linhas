@@ -1,8 +1,8 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import type { LinhaDif } from '../../audit/estatico.ts';
 import { juntar, lerRelatorio, relatorioMarkdown } from '../../audit/navegador.ts';
 import type { Achado, Projeto } from '../../core/tipos.ts';
-import { type AberturaRevisao, api, type Feita } from '../api.ts';
+import { type AberturaRevisao, api, ErroApi, type Feita } from '../api.ts';
 import { baixar } from '../baixar.ts';
 import { Aviso, Campo, Escolha, Janela } from '../comum.tsx';
 import { anunciar } from '../foco.ts';
@@ -23,6 +23,8 @@ const AREAS: Record<Achado['area'], string> = {
 const CONFIANCA = { alta: 'alta', media: 'média', baixa: 'baixa' };
 const LARGURAS = [375, 768, 1280];
 const MAX_PAGINAS = 12;
+/** Achados desenhados de cada vez. Milhares de itens na tela deixavam os filtros lentos. */
+const POR_VEZ = 200;
 
 export function Revisao({ projeto }: { projeto: Projeto | null }) {
   const temProto = Boolean(projeto?.escolhida && projeto.site);
@@ -38,18 +40,41 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
   const [corrigindo, setCorrigindo] = useState<Achado | null>(null);
   const [filtro, setFiltro] = useState({ prioridade: '', situacao: '', area: '' });
   const vez = useRef(0);
+  /** Cancela o pedido ao servidor e a medição em curso quando a pessoa para ou começa outra. */
+  const controle = useRef<AbortController | null>(null);
+  const botaoRevisar = useRef<HTMLButtonElement>(null);
   const resultado = useRef<HTMLHeadingElement>(null);
+  const [mostrar, setMostrar] = useState(POR_VEZ);
+  const listaAchados = useRef<HTMLOListElement>(null);
+  const focarNo = useRef<number | null>(null);
   const tituloFeitas = useRef<HTMLHeadingElement>(null);
   const ocupado = andamento !== '';
 
   useEffect(
     () => () => {
       vez.current++;
+      controle.current?.abort();
     },
     [],
   );
 
-  async function medirTudo(x: AberturaRevisao, minha: number) {
+  /** Começa uma tentativa nova: a anterior é cancelada e qualquer resposta dela é ignorada. */
+  function novaVez(): [number, AbortSignal] {
+    controle.current?.abort();
+    controle.current = new AbortController();
+    return [++vez.current, controle.current.signal];
+  }
+
+  function parar() {
+    controle.current?.abort();
+    controle.current = null;
+    vez.current++;
+    setAndamento('');
+    anunciar('Revisão interrompida. Nada foi alterado.');
+    setTimeout(() => botaoRevisar.current?.focus(), 0);
+  }
+
+  async function medirTudo(x: AberturaRevisao, minha: number, sinal: AbortSignal) {
     const achados: Achado[] = [];
     const limites: string[] = [];
     const paginas = x.paginas.slice(0, MAX_PAGINAS);
@@ -61,12 +86,13 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
         if (vez.current !== minha) return;
         setAndamento(`Medindo ${pg} em ${l}px (${++n} de ${paginas.length * LARGURAS.length})`);
         try {
-          const r = await medirPagina(x.base, pg, l);
+          const r = await medirPagina(x.base, pg, l, sinal);
           if (vez.current !== minha) return;
           achados.push(...lerRelatorio(r, pg, l));
           if (r.falhaAxe) limites.push(`${pg}, ${l}px: o verificador axe não rodou (${r.falhaAxe}).`);
           if (!r.foco.testado) limites.push(`${pg}, ${l}px: o foco não foi testado porque a janela não estava em uso.`);
         } catch (e) {
+          if (vez.current !== minha) return;
           limites.push(`${pg}, ${l}px: sem medição (${(e as Error).message}).`);
         }
       }
@@ -75,8 +101,19 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
     setLimitesNav(limites);
   }
 
+  /** Fim de uma tentativa ainda atual: limpa o andamento, leva o foco ao resultado e diz como terminou. */
+  function terminar(minha: number, falhou: boolean) {
+    if (vez.current !== minha) return;
+    setAndamento('');
+    setTimeout(() => resultado.current?.focus(), 0);
+    anunciar(
+      falhou ? 'A revisão não terminou. Veja a mensagem de erro.' : 'Revisão concluída. O resultado está abaixo.',
+    );
+  }
+
   async function revisar() {
-    const minha = ++vez.current;
+    const [minha, sinal] = novaVez();
+    let falhou = false;
     setErro('');
     setNav([]);
     setFeitas([]);
@@ -96,35 +133,35 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           git: false,
           limites: ['O protótipo foi medido no navegador, do jeito que é exportado.'],
         };
-      } else x = modo === 'html' ? await api.revisarHtml(html) : await api.revisarPasta(pasta);
+      } else x = modo === 'html' ? await api.revisarHtml(html, sinal) : await api.revisarPasta(pasta, sinal);
       if (vez.current !== minha) return;
       setAb(x);
-      await medirTudo(x, minha);
+      await medirTudo(x, minha, sinal);
     } catch (e) {
       if (vez.current === minha) setErro((e as Error).message);
+      falhou = true;
     } finally {
-      if (vez.current === minha) {
-        setAndamento('');
-        setTimeout(() => resultado.current?.focus(), 0);
-      }
+      terminar(minha, falhou);
     }
   }
 
   async function medirDeNovo() {
     if (!ab) return;
-    const minha = ++vez.current;
+    const [minha, sinal] = novaVez();
+    let falhou = false;
+    setErro('');
     try {
       setAndamento('Lendo os arquivos');
-      const x = ab.sessao ? { ...ab, ...(await api.revisarDeNovo(ab.sessao)) } : ab;
+      const x = ab.sessao ? { ...ab, ...(await api.revisarDeNovo(ab.sessao, sinal)) } : ab;
+      // Resposta de uma tentativa já parada ou trocada não sobrescreve a atual.
+      if (vez.current !== minha) return;
       setAb(x);
-      await medirTudo(x, minha);
+      await medirTudo(x, minha, sinal);
     } catch (e) {
-      setErro((e as Error).message);
+      if (vez.current === minha) setErro((e as Error).message);
+      falhou = true;
     } finally {
-      if (vez.current === minha) {
-        setAndamento('');
-        setTimeout(() => resultado.current?.focus(), 0);
-      }
+      terminar(minha, falhou);
     }
   }
 
@@ -138,19 +175,38 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
       resultado.current?.focus();
       setErro('');
     } catch (e) {
-      setErro((e as Error).message);
+      // Sessão encerrada: o arquivo já mudou, então diz onde está a cópia do original.
+      const fim = e instanceof ErroApi && e.status === 404 ? ` A cópia do original está em ${f.copia}.` : '';
+      setErro((e as Error).message + fim);
     }
   }
 
-  const todos = ab ? juntar([...ab.achados, ...nav]) : [];
-  const lista = todos.filter(
-    (a) =>
-      (!filtro.prioridade || a.prioridade === filtro.prioridade) &&
-      (!filtro.situacao || a.situacao === filtro.situacao) &&
-      (!filtro.area || a.area === filtro.area),
+  const todos = useMemo(() => (ab ? juntar([...ab.achados, ...nav]) : []), [ab, nav]);
+  const lista = useMemo(
+    () =>
+      todos.filter(
+        (a) =>
+          (!filtro.prioridade || a.prioridade === filtro.prioridade) &&
+          (!filtro.situacao || a.situacao === filtro.situacao) &&
+          (!filtro.area || a.area === filtro.area),
+      ),
+    [todos, filtro],
   );
+  const contagem = useMemo(() => {
+    const c = { imprescindivel: 0, recomendada: 0, opcional: 0 };
+    for (const a of todos) c[a.prioridade]++;
+    return c;
+  }, [todos]);
+  // Resultado ou filtro novo: volta a mostrar só o primeiro bloco.
+  useEffect(() => setMostrar(POR_VEZ), [todos, filtro]);
+  // Depois de "Mostrar mais", o foco vai para o primeiro achado que apareceu.
+  useEffect(() => {
+    if (focarNo.current === null) return;
+    listaAchados.current?.children[focarNo.current]?.querySelector<HTMLElement>('h3')?.focus();
+    focarNo.current = null;
+  }, [mostrar]);
   const limites = [...new Set([...(ab?.limites ?? []), ...limitesNav])];
-  const conta = (p: Achado['prioridade']) => todos.filter((a) => a.prioridade === p).length;
+  const conta = (p: Achado['prioridade']) => contagem[p];
 
   return (
     <div>
@@ -194,6 +250,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           {modo === 'html' && <Campo rotulo="Código HTML da página" valor={html} mudar={setHtml} linhas={8} />}
           <div class="acoes">
             <button
+              ref={botaoRevisar}
               type="submit"
               class="forte"
               disabled={ocupado || (modo === 'pasta' && !pasta.trim()) || (modo === 'html' && !html.trim())}
@@ -201,13 +258,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
               Revisar
             </button>
             {ocupado && (
-              <button
-                type="button"
-                onClick={() => {
-                  vez.current++;
-                  setAndamento('');
-                }}
-              >
+              <button type="button" onClick={parar}>
                 Parar
               </button>
             )}
@@ -264,6 +315,21 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           {ab.git && (
             <Aviso tipo="atencao">
               Esta pasta usa Git. Guarde seu trabalho antes de corrigir. As correções mexem só no trecho mostrado.
+              {(ab.gitMudados?.length ?? 0) > 0 && (
+                <details class="git-mudados">
+                  <summary>Arquivos do Git alterados e ainda não adicionados ({ab.gitMudados?.length})</summary>
+                  <p class="ajuda">
+                    Compara a pasta com o que foi adicionado no Git (git add), sem rodar o git. Não aparecem: o que já
+                    foi adicionado, arquivos novos e arquivos ocultos.
+                  </p>
+                  <ul>
+                    {ab.gitMudados?.slice(0, 20).map((m) => (
+                      <li key={m}>{m}</li>
+                    ))}
+                  </ul>
+                  {(ab.gitMudados?.length ?? 0) > 20 && <p>E mais {(ab.gitMudados?.length ?? 0) - 20}.</p>}
+                </details>
+              )}
             </Aviso>
           )}
           {feitas.length > 0 && (
@@ -313,9 +379,10 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
           </div>
           <p role="status" aria-live={ocupado ? 'off' : 'polite'} class="ajuda">
             {lista.length} de {todos.length} achados na lista.
+            {lista.length > mostrar && ` Mostrando os primeiros ${mostrar}.`}
           </p>
-          <ol class="achados">
-            {lista.map((a) => (
+          <ol class="achados" ref={listaAchados}>
+            {lista.slice(0, mostrar).map((a) => (
               <li key={a.id} class={`achado ${a.prioridade}`}>
                 <div class="etiquetas">
                   <span class={`etiqueta ${a.prioridade}`}>{PRIORIDADE[a.prioridade]}</span>
@@ -323,7 +390,7 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
                   <span class="etiqueta">Confiança {CONFIANCA[a.confianca]}</span>
                   <span class="etiqueta">{AREAS[a.area]}</span>
                 </div>
-                <h3>{a.titulo}</h3>
+                <h3 tabIndex={-1}>{a.titulo}</h3>
                 <p class="onde">
                   {a.arquivo}
                   {a.linha ? `, linha ${a.linha}` : ''}
@@ -348,6 +415,19 @@ export function Revisao({ projeto }: { projeto: Projeto | null }) {
               </li>
             ))}
           </ol>
+          {lista.length > mostrar && (
+            <button
+              type="button"
+              onClick={() => {
+                const n = Math.min(mostrar + POR_VEZ, lista.length);
+                focarNo.current = mostrar;
+                setMostrar(n);
+                anunciar(`Mostrando ${n} de ${lista.length} achados.`);
+              }}
+            >
+              Mostrar mais {Math.min(POR_VEZ, lista.length - mostrar)} ({lista.length - mostrar} restantes)
+            </button>
+          )}
           {!lista.length && !ocupado && (
             <p>{todos.length ? 'Nenhum achado com estes filtros.' : 'Nenhum problema encontrado por estes testes.'}</p>
           )}
@@ -379,7 +459,9 @@ function Corrigir(p: {
 }) {
   const c = p.a.correcao;
   const [texto, setTexto] = useState(c?.pedeTexto?.sugestao ?? '');
-  const [dif, setDif] = useState<LinhaDif[] | null>(null);
+  // A mudança na tela e o texto que a gerou: Autorizo só vale quando os dois batem com o campo.
+  const [visto, setVisto] = useState<{ texto: string; dif: LinhaDif[] } | null>(null);
+  const dif = visto?.texto === texto ? visto.dif : null;
   const [erro, setErro] = useState('');
   const [fazendo, setFazendo] = useState(false);
   useEffect(() => {
@@ -389,12 +471,12 @@ function Corrigir(p: {
         api.verCorrecao(p.sessao, p.a.id, texto).then(
           (r) => {
             if (!vivo) return;
-            setDif(r.dif);
+            setVisto({ texto, dif: r.dif });
             setErro('');
           },
           (e: Error) => {
             if (!vivo) return;
-            setDif(null);
+            setVisto(null);
             setErro(e.message);
           },
         ),
@@ -428,6 +510,7 @@ function Corrigir(p: {
       </dl>
       {c.pedeTexto && <Campo rotulo={c.pedeTexto.rotulo} valor={texto} mudar={setTexto} />}
       {erro && <Aviso tipo="erro">{erro}</Aviso>}
+      {!dif && !erro && visto && <p class="ajuda">Atualizando a mudança…</p>}
       {dif && (
         <section class="dif" aria-label="Mudança proposta">
           {dif.map((l, i) => (

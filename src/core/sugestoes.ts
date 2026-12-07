@@ -68,7 +68,7 @@ export function sugerir(b: BriefEfetivo, d: Direcao, site: Site): Sugestao[] {
       id: 'maiusculas',
       prioridade: 'recomendada',
       titulo: 'Trocar a letra em maiúsculas',
-      porque: 'O briefing pede leitura reforçada, e maiúsculas são mais lentas de ler.',
+      porque: 'O pedido marca leitura reforçada, e maiúsculas são mais lentas de ler.',
       concessao: 'O título perde um pouco de impacto.',
       aplicar: () => ({ site, direcao: { ...d, tipo: 'claro' } }),
     });

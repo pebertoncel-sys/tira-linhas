@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { analisarBrief } from '../../core/brief.ts';
-import { criarVersao, MAX_VERSOES, restaurarVersao, temOferta } from '../../core/projeto.ts';
+import {
+  criarVersao,
+  MAX_VERSOES,
+  manterMarcaNoTexto,
+  nomeAntigoNoTexto,
+  restaurarVersao,
+  temOferta,
+  trocarMarcaNoTexto,
+} from '../../core/projeto.ts';
 import { compararVersoes, destravarSecao, moverSecao, mudarSecao, NOMES_SECAO, VARIANTES } from '../../core/site.ts';
 import { sugerir } from '../../core/sugestoes.ts';
 import type { ItemSecao, Projeto, Secao, Site, Versao } from '../../core/tipos.ts';
@@ -9,6 +17,7 @@ import { Aviso, Campo, Escolha, Janela, Marcar, Quadro, Rolavel } from '../comum
 import { agora, type Estado, novoId } from '../estado.ts';
 import { anunciar } from '../foco.ts';
 import { Ajustar } from './Direcoes.tsx';
+import { Imagens } from './Imagens.tsx';
 
 const LARGURAS: [number, string, number][] = [
   [375, 'Celular', 720],
@@ -32,7 +41,7 @@ function usePrevia(p: Projeto) {
   const [r, setR] = useState<{ base: string; paginas: string[] } | null>(null);
   const [erro, setErro] = useState('');
   const [tentativa, setTentativa] = useState(0);
-  const chave = JSON.stringify([p.escolhida, p.site, p.brief]);
+  const chave = JSON.stringify([p.escolhida, p.site, p.brief, p.imagens]);
   useEffect(() => {
     let vivo = true;
     const t = setTimeout(
@@ -62,7 +71,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
   const [vista, setVista] = useState<'previa' | 'edicao'>('previa');
   const [pagina, setPagina] = useState('index.html');
   const [destino, setDestino] = useState('index.html');
-  const [aba, setAba] = useState<'secoes' | 'sugestoes' | 'versoes'>('secoes');
+  const [aba, setAba] = useState<'secoes' | 'imagens' | 'sugestoes' | 'versoes'>('secoes');
   const [ajustando, setAjustando] = useState(false);
   const quadro = useRef<HTMLIFrameElement | null>(null);
 
@@ -95,6 +104,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
   const existe = r?.paginas.includes(destino) ? destino : 'index.html';
   const abas: [typeof aba, string][] = [
     ['secoes', 'Seções'],
+    ['imagens', `Imagens (${p.imagens?.length ?? 0})`],
     ['sugestoes', `Sugestões (${sugestoes.length})`],
     ['versoes', `Versões (${p.versoes.length})`],
   ];
@@ -120,6 +130,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
             Ajustar visual
           </button>
         </div>
+        <NomeAntigo e={e} />
         <fieldset class="abas">
           <legend class="so-leitor">Painel</legend>
           {abas.map(([k, t]) => (
@@ -151,7 +162,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
                   );
                   if (s.desatualizada)
                     anunciar(
-                      `${NOMES_SECAO[s.tipo]} destravada. Texto atualizado pelo briefing. Desfazer está disponível.`,
+                      `${NOMES_SECAO[s.tipo]} destravada. Texto atualizado pelo pedido. Desfazer está disponível.`,
                     );
                 }}
                 mover={(n) => {
@@ -195,6 +206,7 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
             })}
           </ul>
         )}
+        {aba === 'imagens' && <Imagens e={e} />}
         {aba === 'versoes' && <Versoes e={e} />}
       </div>
 
@@ -269,6 +281,64 @@ export function Prototipo({ e, ir }: { e: Estado; ir: (t: 'direcoes') => void })
   );
 }
 
+/** O nome da marca mudou e o texto que a pessoa escreveu ainda cita o antigo. */
+function NomeAntigo({ e }: { e: Estado }) {
+  const lista = nomeAntigoNoTexto(e.projeto);
+  const antigo = e.projeto.marcaNoTexto;
+  if (!lista.length || antigo === undefined) return null;
+  const novo = analisarBrief(e.projeto.brief).efetivo.nome;
+  const n = lista.length;
+  return (
+    <Aviso tipo="atencao">
+      <p>
+        <strong>O nome mudou para “{novo}”.</strong> “{antigo}” ainda aparece{' '}
+        {n === 1 ? 'em 1 lugar' : `em ${n} lugares`} do texto. O programa não troca sozinho o que você escreveu.
+      </p>
+      <ul class="lista-limpa nome-antigo">
+        {lista.map((o) => (
+          <li key={o.chave}>
+            <span>
+              <strong>{o.onde}</strong> <span class="ajuda">({o.pagina})</span>: {o.trecho}
+            </span>
+            <button
+              type="button"
+              class="leve"
+              aria-label={`Trocar em ${o.onde}`}
+              onClick={() => {
+                e.mudar((x) => trocarMarcaNoTexto(x, o.chave));
+                anunciar(`Trocado em ${o.onde}. Desfazer está disponível.`);
+              }}
+            >
+              Trocar
+            </button>
+          </li>
+        ))}
+      </ul>
+      <div class="acoes">
+        <button
+          type="button"
+          onClick={() => {
+            e.mudar((x) => trocarMarcaNoTexto(x));
+            anunciar(`Nome trocado em ${n === 1 ? '1 lugar' : `${n} lugares`}. Desfazer está disponível.`);
+          }}
+        >
+          Trocar todos
+        </button>
+        <button
+          type="button"
+          class="leve"
+          onClick={() => {
+            e.mudar((x) => manterMarcaNoTexto(x));
+            anunciar('Texto mantido como está. Desfazer está disponível.');
+          }}
+        >
+          Manter como está
+        </button>
+      </div>
+    </Aviso>
+  );
+}
+
 function EditorSecao(p: {
   s: Secao;
   primeira: boolean;
@@ -291,7 +361,7 @@ function EditorSecao(p: {
           <span class="ajuda">
             {VARIANTES[s.tipo][s.variante]}
             {s.travada && ', travada'}
-            {s.desatualizada && ', com texto do briefing antigo'}
+            {s.desatualizada && ', com texto do pedido antigo'}
             {s.oculta && ', oculta'}
             {s.exemplo && ', com texto de exemplo'}
           </span>
@@ -359,8 +429,8 @@ function EditorSecao(p: {
         />
         {s.desatualizada && (
           <p class="ajuda">
-            O briefing mudou depois que você travou. Ao destravar, o texto será atualizado. Para manter este texto,
-            deixe travada ou edite antes.
+            O pedido mudou depois que você travou. Ao destravar, o texto será atualizado. Para manter este texto, deixe
+            travada ou edite antes.
           </p>
         )}
         {s.tipo !== 'hero' && (
