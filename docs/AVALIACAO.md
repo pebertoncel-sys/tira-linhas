@@ -10,7 +10,7 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run format`                                     | Passou                                               |
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
 | `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 84 de 84                                             |
+| `npm test`                                           | 91 de 91 (2026-12-07)                                |
 | `npm run build`                                      | Passou                                               |
 | `npm run test:e2e`                                   | 28 de 28 no Chrome 158 e no Edge 158                 |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
@@ -59,6 +59,14 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - F, Firefox e Linux: não executado. Não há Firefox nesta máquina nem o Firefox do Playwright (`ms-playwright` não existe). O WSL só tem a distribuição interna do Docker Desktop. Rodar exigiria baixar o Firefox do Playwright ou uma imagem Linux, e isso não foi autorizado. O código ficou pronto: `TL_NAVEGADOR=firefox`. Sem o navegador, a suíte para com “o Firefox do Playwright não abriu: Executable doesn't exist…”. Depois, com autorização, baixei o Firefox do Playwright (build 1572, 354 MB em disco). Ele também não roda: o executável não tem assinatura, o Windows recusa (`spawn UNKNOWN`; ao abrir direto, “configuração lado a lado incorreta”), e a suíte para na conferência inicial. Testar o Firefox exige outra máquina ou mudar o Controle Inteligente de Aplicativos, o que não foi feito.
 - G, falha do navegador: `tests/e2e/conferir-navegador.ts` roda antes da suíte. Com `TL_NAVEGADOR=nao-existe`, sai em cerca de 6 s, com código 1 e uma única mensagem, depois de tentar duas vezes com 4 s de intervalo. Quando abre, mostra o navegador e a versão.
 - Depois: typecheck sem erro; build passou; 84 de 84; 28 de 28 no Chrome; 28 de 28 no Edge.
+
+## Mudança de 2026-12-07: leitura de JSX, Vue, SCSS e LESS
+
+- `src/audit/fontes.ts` lê esses arquivos sem compilar. No JSX, as expressões `{…}` viram texto fixo e componentes (`<Image>`) não contam como tags do HTML. No Vue, só o `<template>` é lido, e `:alt` e `@click` contam como atributos. No SCSS e no LESS, o aninhamento é achatado (com `&` e `@media`); variáveis, mixins e laços são ignorados.
+- Só regras que valem num pedaço de página: imagem sem alt, campo sem rótulo, controle sem nome, tabindex positivo, clique sem teclado, links; no estilo, foco apagado, largura fixa, letra pequena, animação e `!important`. Tudo sai como hipótese, sem correção, com aviso de que foi lido antes de compilar. As linhas são as do arquivo original.
+- Testes: seis de unidade e um de servidor (pasta com JSX, Vue, SCSS e Svelte; o SCSS não é alterado; Svelte aparece no limite).
+- Resultado: typecheck sem erro; 91 de 91; 28 de 28 no Chrome 158. Edge não foi repetido nesta mudança. `format` e `lint` continuam bloqueados pelo Windows; formatado à mão.
+- Não testado em projeto real de React ou Vue. JSX com `<` dentro de texto, como `a < b` fora de chaves, pode gerar leitura errada.
 
 ## Revisão visual de 2026-12-05
 

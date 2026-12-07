@@ -2,6 +2,7 @@ import * as csstree from 'css-tree';
 import { defaultTreeAdapter as ad, parse, parseFragment, type DefaultTreeAdapterTypes as T } from 'parse5';
 import { hashTexto } from '../core/direcoes.ts';
 import type { Achado, Area, Correcao, Prioridade, Troca } from '../core/tipos.ts';
+import { FONTE, revisarFonte } from './fontes.ts';
 
 export interface ArquivoLido {
   caminho: string;
@@ -804,6 +805,8 @@ export function revisarArquivos(arquivos: ArquivoLido[], existentes: ReadonlySet
     const nome = a.caminho.split('/').at(-1) ?? a.caminho;
     achados.push(...revisarCss(a, html.filter((h) => h.texto.includes(nome)).length));
   }
+  // JSX, Vue, SCSS e LESS: só leitura, como hipótese e sem correção.
+  for (const a of arquivos.filter((x) => FONTE.test(x.caminho))) achados.push(...revisarFonte(a));
   const peso: Record<Prioridade, number> = { imprescindivel: 0, recomendada: 1, opcional: 2 };
   return achados.sort(
     (x, y) =>

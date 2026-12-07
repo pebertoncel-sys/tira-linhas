@@ -48,7 +48,7 @@ npm run test:e2e
 
 - **Não há IA.** Os textos são simples e as direções saem de sete composições. Duas pessoas com briefings parecidos podem receber ideias parecidas.
 - **Teste automático acha só uma parte dos problemas.** Sem achado não quer dizer site acessível.
-- A revisão corrige HTML e CSS. Não corrige JSX, Vue, PHP nem scripts.
+- A revisão corrige HTML e CSS. JSX, Vue, SCSS e LESS são lidos antes de compilar e só geram hipóteses, sem correção. Svelte, Astro, PHP e scripts não são lidos.
 - Formulários do protótipo são simulação. Nada é enviado.
 - Testado só no Windows, com Chrome e Edge. Firefox, Safari, macOS e Linux não foram testados.
 - A contagem de problemas não mede beleza. A nota de design em [docs/RUBRICA.md](docs/RUBRICA.md) é opinião.

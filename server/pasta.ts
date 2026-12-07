@@ -3,6 +3,7 @@ import { copyFile, mkdir, readdir, readFile, realpath, stat } from 'node:fs/prom
 import path from 'node:path';
 import { type ArquivoLido, aplicarTrocas, diferenca, type LinhaDif, revisarArquivos } from '../src/audit/estatico.ts';
 import type { Achado, Correcao } from '../src/core/tipos.ts';
+import { FONTE } from '../src/audit/fontes.ts';
 import { caminhoSeguro, DADOS, ErroUsuario, impressao } from './caminhos.ts';
 import { gravarInteiro } from './projetos.ts';
 
@@ -69,11 +70,11 @@ export async function abrirPasta(caminho: string): Promise<string> {
 export async function revisarPasta(s: Sessao): Promise<Revisao> {
   const { todos, pulados } = await listar(s.raiz);
   const limites: string[] = [];
-  const alvo = todos.filter((f) => /\.(html?|css)$/i.test(f));
+  const alvo = todos.filter((f) => /\.(html?|css|jsx|tsx|vue|scss|less)$/i.test(f));
   if (todos.length >= MAX_TOTAL)
     limites.push(`A pasta tem mais de ${MAX_TOTAL} arquivos; a leitura parou nesse ponto.`);
   if (alvo.length > MAX_ARQUIVOS)
-    limites.push(`Só os primeiros ${MAX_ARQUIVOS} de ${alvo.length} arquivos HTML e CSS foram lidos.`);
+    limites.push(`Só os primeiros ${MAX_ARQUIVOS} de ${alvo.length} arquivos HTML, CSS e de código-fonte foram lidos.`);
   if (!alvo.length) limites.push('Nenhum arquivo HTML ou CSS foi encontrado nesta pasta.');
   const lidos: ArquivoLido[] = [];
   for (const f of alvo.slice(0, MAX_ARQUIVOS)) {
@@ -85,11 +86,13 @@ export async function revisarPasta(s: Sessao): Promise<Revisao> {
     const b = await readFile(real);
     lidos.push({ caminho: f, texto: b.toString('utf8'), hash: impressao(b) });
   }
-  const fonte = todos.filter((f) => /\.(jsx|tsx|vue|svelte|astro|php|ejs|hbs|scss|less)$/i.test(f)).length;
+  const fonte = todos.filter((f) => /\.(svelte|astro|php|ejs|hbs)$/i.test(f)).length;
   if (fonte)
     limites.push(
-      `${fonte} arquivo(s) de outros formatos (JSX, Vue, PHP, SCSS…) não foram revisados. Revise também o HTML gerado.`,
+      `${fonte} arquivo(s) Svelte, Astro, PHP, EJS ou Handlebars não foram revisados. Revise também o HTML gerado.`,
     );
+  if (lidos.some((a) => FONTE.test(a.caminho)))
+    limites.push('JSX, Vue, SCSS e LESS foram lidos antes de compilar: o que aparece deles é hipótese, sem correção.');
   if (pulados.size) limites.push(`Pastas puladas: ${[...pulados].slice(0, 6).join(', ')}.`);
   limites.push('Scripts não são analisados por dentro. Menus e telas abertos por script pedem revisão manual.');
   s.achados = revisarArquivos(lidos, new Set(todos));

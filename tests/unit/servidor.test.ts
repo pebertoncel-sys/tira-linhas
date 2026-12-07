@@ -221,6 +221,27 @@ test('revisão: arquivos ocultos não aparecem nem são servidos', async () => {
   assert.equal((await pedir('GET', '%2e%2e/fora.html', undefined, {}, r.base)).status >= 400, true);
 });
 
+test('revisão: JSX, Vue e SCSS são lidos como hipótese; Svelte e PHP ficam no limite', async () => {
+  const d = path.join(tmp, 'site-fonte');
+  await mkdir(path.join(d, 'src'), { recursive: true });
+  await writeFile(path.join(d, 'src', 'Cartao.jsx'), 'export const C = () => <img src="a.png" />;\n');
+  await writeFile(path.join(d, 'src', 'Menu.vue'), '<template>\n  <div @click="abrir">Abrir</div>\n</template>\n');
+  await writeFile(path.join(d, 'src', 'base.scss'), '.menu {\n  a:focus { outline: none; }\n}\n');
+  await writeFile(path.join(d, 'src', 'App.svelte'), '<img src="a.png">\n');
+  const antes = await readFile(path.join(d, 'src', 'base.scss'));
+  const r = (await post('revisar/pasta', { pasta: d })).corpo;
+  const vistos = (r.achados as Achado[]).map((a) => `${a.arquivo}|${a.regra}|${a.linha}`).sort();
+  assert.deepEqual(vistos, [
+    'src/Cartao.jsx|img-sem-alt|1',
+    'src/Menu.vue|clique-sem-teclado|2',
+    'src/base.scss|foco-apagado|2',
+  ]);
+  assert.ok((r.achados as Achado[]).every((a) => a.situacao === 'hipotese' && !a.correcao));
+  assert.ok(r.limites.some((l: string) => /1 arquivo\(s\) Svelte/.test(l)));
+  assert.ok(r.limites.some((l: string) => /antes de compilar/.test(l)));
+  assert.deepEqual(await readFile(path.join(d, 'src', 'base.scss')), antes);
+});
+
 test('revisão de código colado: sem correção em arquivo', async () => {
   const r = (await post('revisar/html', { html: '<!doctype html><html><body><img src="x.png"></body></html>' })).corpo;
   assert.ok(r.achados.length > 2 && r.achados.every((a: Achado) => !a.correcao));

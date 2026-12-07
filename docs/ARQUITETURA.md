@@ -5,7 +5,7 @@
 | Pasta       | Faz                                                           | Não pode                                |
 | ----------- | ------------------------------------------------------------- | --------------------------------------- |
 | `src/core`  | Regras: pedido, direções, paleta, páginas, versões, imagens, nome da marca, entrega | Usar navegador, rede ou disco |
-| `src/audit` | Acha problemas em HTML/CSS e monta correções                  | Gravar arquivos                         |
+| `src/audit` | Acha problemas em HTML/CSS e monta correções; lê JSX, Vue, SCSS e LESS sem corrigir | Gravar arquivos                         |
 | `src/ui`    | Telas em Preact                                               | Conter regra de negócio                 |
 | `server`    | API local, prévia, disco e exportação                         | Aceitar pedido de fora deste computador |
 | `tests`     | Testes de unidade e de navegador                              | —                                       |

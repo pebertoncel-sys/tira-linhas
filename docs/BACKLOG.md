@@ -12,7 +12,7 @@ Ordem por risco e valor. Opinião nossa, ainda sem retorno de usuários.
 ## P1
 
 5. Mais composições e mais variação dentro de cada uma. As páginas internas seguem a composição no computador e no celular, pela medida geométrica; falta ver se pessoas percebem.
-6. Revisar JSX, Vue e SCSS.
+6. JSX, Vue e SCSS: a leitura sem correção existe desde 2026-12-07. Falta testar em projetos reais, ler Svelte e Astro e decidir se algum achado pode ter correção.
 7. Testar `tokens.json` em Style Dictionary e Figma.
 8. Lista segura de arquivos com mudanças no Git, sem rodar filtros.
 9. Rodar `npm run format` e `npm run lint` numa máquina onde o Windows não bloqueie o `biome.exe`. As mudanças de 2026-12-05 foram formatadas à mão.
@@ -20,7 +20,7 @@ Ordem por risco e valor. Opinião nossa, ainda sem retorno de usuários.
 11. Nome antigo: se o nome mudar duas vezes sem a pessoa resolver o aviso, só o primeiro nome é procurado.
 12. Achados leves da revisão visual de 2026-12-05: Coluna em 768px, cartões apertados no Índice, no Mapa e na Vitrine, e desenho liso no Balcão. Confirmar se as miniaturas em branco em `03-direcoes` são só da captura.
 
-Feito em 2026-12-05: aviso do nome antigo, lixeira com lista, imagens próprias, jargão fora da tela.
+Feito em 2026-12-05: aviso do nome antigo, lixeira com lista, imagens próprias, jargão fora da tela. Em 2026-12-07: leitura de JSX, Vue, SCSS e LESS.
 
 ## P2
 
