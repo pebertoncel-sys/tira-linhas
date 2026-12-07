@@ -30,7 +30,7 @@ Abra \`index.html\` no navegador. Não precisa instalar nada. Para testar com se
 |---|---|
 | \`index.html\` e outras páginas | Conteúdo, em HTML semântico |
 | \`tokens.css\` | Cores, letras, tamanhos e espaços como variáveis |
-| \`tokens.json\` | Os mesmos valores no formato DTCG (o arquivo não foi testado em cada ferramenta) |
+| \`tokens.json\` | Os mesmos valores no formato DTCG. Testado no Style Dictionary 5.8; não testado no Figma |
 | \`estilos.css\` | Componentes e composições; usa só os tokens |
 
 “Tokens” é o nome técnico das cores e medidas do site. Na tela do Tira-linhas eles aparecem como “cores e medidas”.

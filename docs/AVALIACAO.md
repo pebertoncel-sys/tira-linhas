@@ -10,7 +10,7 @@ Executado em 2026-12-03 e repetido em 2026-12-04 e 2026-12-05, no Windows 11, co
 | `npm run format`                                     | Passou                                               |
 | `npm run lint`                                       | Passou até 2026-12-04; bloqueado em 2026-12-05       |
 | `npm run typecheck`                                  | Passou                                               |
-| `npm test`                                           | 97 de 97 (2026-12-07)                                |
+| `npm test`                                           | 99 de 99 (2026-12-07)                                |
 | `npm run build`                                      | Passou                                               |
 | `npm run test:e2e`                                   | 28 de 28 no Chrome 158 e no Edge 158                 |
 | `npm run audit -- tests/fixtures/site-com-problemas` | Relatório gerado; código de saída 1, como esperado   |
@@ -76,6 +76,14 @@ Branch `melhorias-1`, Windows 11, Node 26.13.1. Chrome 158.0.8127.108 e Edge 158
 - Índice montado à mão: versões 2 e 3 lidas; versão 4, lixo e índice cortado recusados; caminho `../fora.txt` e `.env` ignorados. `.git` em arquivo (worktree) só gera aviso.
 - Resultado: typecheck sem erro; 97 de 97; 28 de 28 no Chrome 158. Na primeira rodada, o teste da lixeira no navegador estourou o tempo (30 s); passou nas duas rodadas do arquivo sozinho e na suíte inteira em seguida. Falha intermitente, causa não achada. Edge não repetido.
 - A lista na tela não tem teste no navegador.
+
+## Mudança de 2026-12-07: `tokens.json` no Style Dictionary
+
+- Com autorização, instalei o Style Dictionary 5.8.0 (licença Apache-2.0) numa pasta temporária fora do projeto, sem scripts de instalação. Não virou dependência do projeto.
+- Gerei o `tokens.json` de 19 direções (seis sementes) e montei CSS e JavaScript com os grupos `css` e `js` padrão. Nenhum erro ou aviso. Os 608 valores saíram iguais aos do arquivo: cores em hex, medidas em px e fontes.
+- Achado e corrigido: as fontes do `tokens.json` sempre caíam em `sans-serif`, até as serifadas, como Newsreader. Agora usam a mesma reserva do CSS gerado (`Georgia, Times New Roman, serif`).
+- Dois testes de unidade novos: reserva das fontes e formato DTCG (cor em objeto sRGB coerente com o hex, medida em px). O teste não roda o Style Dictionary; essa conferência foi feita à parte e não se repete sozinha.
+- Resultado: typecheck sem erro; 99 de 99; 28 de 28 no Chrome 158. Figma não testado.
 
 ## Revisão visual de 2026-12-05
 

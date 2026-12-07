@@ -85,6 +85,11 @@ export function tokensJson(d: Direcao): string {
     return { $value: { colorSpace: 'srgb', components: comp, alpha: 1, hex } };
   };
   const dim = (v: number) => ({ $value: { value: v, unit: 'px' } });
+  // A mesma pilha do CSS gerado: fonte serifada cai em serifada.
+  const familias = (id: keyof typeof FONTES) => [
+    FONTES[id].familia,
+    ...FONTES[id].reserva.split(',').map((f) => f.trim().replace(/^"(.*)"$/, '$1')),
+  ];
   return JSON.stringify(
     {
       $description: `Tokens da direção “${d.nome}”, gerados pelo Tira-linhas.`,
@@ -107,8 +112,8 @@ export function tokensJson(d: Direcao): string {
       },
       fonte: {
         $type: 'fontFamily',
-        titulo: { $value: [FONTES[par.titulo].familia, 'sans-serif'] },
-        corpo: { $value: [FONTES[par.corpo].familia, 'sans-serif'] },
+        titulo: { $value: familias(par.titulo) },
+        corpo: { $value: familias(par.corpo) },
       },
       tamanho: { $type: 'dimension', ...Object.fromEntries(escala(d).map((v, i) => [String(i), dim(v)])) },
       espaco: { $type: 'dimension', ...Object.fromEntries(espacos(d).map((v, i) => [String(i + 1), dim(v)])) },
